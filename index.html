@@ -194,6 +194,7 @@ legend{padding:0;margin-bottom:8px}
       <div class="sync" id="sync"><span class="dot off" id="syncDot"></span><span id="syncText">Не подключено</span></div>
     </div>
     <div class="h-actions">
+      <button type="button" id="paymentsBtn">Проверить оплату</button>
       <button type="button" id="copyBtn">Сводка для Telegram</button>
       <button type="button" id="usersBtn" hidden>Сотрудники</button>
       <button type="button" id="logoutBtn" hidden>Выйти</button>
@@ -436,6 +437,9 @@ legend{padding:0;margin-bottom:8px}
   const dn = n => `${n} ${plural(n, 'день', 'дня', 'дней')}`;
   const whenText = d => d < 0 ? `просрочено на ${dn(-d)}` : d === 0 ? 'сегодня' : d === 1 ? 'завтра' : `через ${dn(d)}`;
   const level = d => d < 0 ? 'late' : d <= 1 ? 'due' : 'ok';
+  $('#paymentsBtn').addEventListener('click', () => {
+    window.open('http://127.0.0.1:8765/', '_blank', 'noopener,noreferrer');
+  });
 
   // --- расчёт по объекту ---
   function calc(o) {
