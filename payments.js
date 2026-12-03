@@ -15,8 +15,23 @@ const token = document.querySelector('meta[name="payments-token"]').content;
 const rubles = new Intl.NumberFormat('ru-RU', {style: 'currency', currency: 'RUB'});
 const formatDate = day => day.split('-').reverse().join('.');
 let plan = null;
+let githubRequest;
+
+if (token === '{{TOKEN}}') {
+  const today = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date());
+  start.min = end.min = '2026-11-01';
+  start.max = end.max = today;
+  start.value = `${today.slice(0, 7)}-01`;
+  end.value = today;
+}
 
 async function request(path, data) {
+  if (token === '{{TOKEN}}') {
+    githubRequest ??= await import('./payments-github.js').then(module => module.connect());
+    return githubRequest(path, data);
+  }
   const response = await fetch(path, {
     method: 'POST',
     headers: {'Content-Type': 'application/json', 'X-Payments-Token': token},
@@ -111,7 +126,7 @@ form.addEventListener('submit', async event => {
   warnings.hidden = true;
   status.textContent = 'Сверяю месячные листы с банковскими поступлениями в 1С…';
   try {
-    const data = await request('/preview', {start: start.value, end: end.value});
+    const data = await request('preview', {start: start.value, end: end.value});
     plan = data.plan;
     warnings.replaceChildren(...data.warnings.map(message => {
       const item = document.createElement('li');
@@ -148,7 +163,7 @@ save.addEventListener('click', async () => {
   for (const group of rows.querySelectorAll('fieldset')) group.disabled = true;
   status.textContent = 'Записываю выбранные оплаты…';
   try {
-    const data = await request('/save', {plan, rows: picked});
+    const data = await request('save', {plan, rows: picked});
     results.hidden = true;
     const unchanged = data.unchanged ? ` Уже совпадали: ${data.unchanged}.` : '';
     status.textContent = `Обновлены столбцы S и T в строках: ${data.updated}.${unchanged}`;

@@ -98,6 +98,9 @@ details.set .grid{padding-top:12px}
 .preview{background:var(--sunk);border-radius:8px;padding:10px 12px;font-size:13px;color:var(--muted)}
 .preview ol{margin:4px 0 0;padding-left:20px}
 .f-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+#paymentsDlg{width:min(1100px,calc(100vw - 24px))}
+#paymentsDlg form{display:flex;justify-content:flex-end;padding:8px 12px}
+#paymentsDlg iframe{display:block;width:100%;height:calc(86dvh - 56px);border:0}
 .err{color:var(--late);font-size:13px}
 .help{font-size:13px;color:var(--muted);margin:0}
 .help.center{text-align:center}
@@ -231,6 +234,11 @@ legend{padding:0;margin-bottom:8px}
   </section>
   <section id="recon" hidden></section>
 </div>
+
+<dialog id="paymentsDlg" aria-label="Проверка оплаты">
+  <form method="dialog"><button type="submit" class="ghost">Закрыть</button></form>
+  <iframe id="paymentsFrame" title="Проверка оплаты субаренды"></iframe>
+</dialog>
 
 <datalist id="staffList"></datalist>
 <datalist id="kcList"></datalist>
@@ -440,8 +448,10 @@ legend{padding:0;margin-bottom:8px}
   const whenText = d => d < 0 ? `просрочено на ${dn(-d)}` : d === 0 ? 'сегодня' : d === 1 ? 'завтра' : `через ${dn(d)}`;
   const level = d => d < 0 ? 'late' : d <= 1 ? 'due' : 'ok';
   $('#paymentsBtn').addEventListener('click', () => {
-    window.open('http://127.0.0.1:8765/', '_blank', 'noopener,noreferrer');
+    $('#paymentsFrame').src = 'payments.html';
+    $('#paymentsDlg').showModal();
   });
+  $('#paymentsDlg').addEventListener('close', () => $('#paymentsFrame').removeAttribute('src'));
 
   // --- расчёт по объекту ---
   function calc(o) {

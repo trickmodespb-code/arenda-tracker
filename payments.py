@@ -1,20 +1,25 @@
-"""Local connection between read-only 1C and the sublease payment sheet."""
+"""Reconcile read-only 1C bank receipts with the sublease payment sheet."""
 
 from __future__ import annotations
 
 import argparse
+import hmac
 import json
 import os
 import re
 import secrets
+import socketserver
 import sys
 from calendar import monthrange
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Lock, Thread
+from time import monotonic
+from urllib.parse import urlsplit
 
 
 SPREADSHEET_ID = "1Cn2XmYdFG3t5jDuAHs_z8_GVVE8AJKQnt81RBd2kbu8"
@@ -29,7 +34,10 @@ MONTH_NAMES = (
 MONTH_TITLE = re.compile(rf"({'|'.join(MONTH_NAMES)}) ([0-9]{{4}})(?: г\.?)?")
 SHEETS_EPOCH = date(1899, 12, 30)
 HOST = "127.0.0.1:8765"
+LOCAL_ORIGIN = f"http://{HOST}"
+PLAN_LIFETIME = 30 * 60
 LOCAL_CREDENTIALS = Path.home() / ".oq" / "arenda-payments-google.json"
+LOCAL_GITHUB_SETTINGS = Path.home() / ".oq" / "arenda-payments-github.json"
 INN = re.compile(r"(?:[0-9]{10}|[0-9]{12})")
 BANK_INN = re.compile(r"TXID([0-9]{12}|[0-9]{10})(?:/[0-9]{9})?", re.I)
 RENT = re.compile(r"аренд|(?<!\w)АП(?!\w)", re.I)
@@ -40,6 +48,10 @@ class PaymentError(Exception):
 
 
 class SheetLayoutError(PaymentError):
+    pass
+
+
+class PaymentBusyError(PaymentError):
     pass
 
 
@@ -128,16 +140,20 @@ def payer_inn(document):
 
 
 def read_receipts(inns, start, end):
-    library = Path.home() / ".codex" / "skills" / "onec-odata" / "scripts"
+    library = Path(__file__).resolve().parent
     if not (library / "onec_read.py").is_file():
-        raise PaymentError("На этом компьютере не найден модуль чтения 1С OData.")
+        library = Path.home() / ".codex" / "skills" / "onec-odata" / "scripts"
+        if not (library / "onec_read.py").is_file():
+            raise PaymentError("Не найден модуль чтения 1С OData.")
     if str(library) not in sys.path:
         sys.path.insert(0, str(library))
     import onec_read
 
     receipts = defaultdict(list)
     seen = set()
-    env = onec_read.load_env(onec_read.ENV_PATH)
+    credentials = os.environ.get("CREDENTIALS_DIRECTORY")
+    env_path = Path(credentials) / "onec.env" if credentials else onec_read.ENV_PATH
+    env = onec_read.load_env(env_path)
     while start <= end:
         stop = min(end, start + timedelta(days=2))
         args = argparse.Namespace(
@@ -220,7 +236,12 @@ def google_session():
     except ImportError as exc:
         raise PaymentError("Установите библиотеку google-auth по инструкции в README.") from exc
     try:
-        if "GOOGLE_APPLICATION_CREDENTIALS" not in os.environ and LOCAL_CREDENTIALS.is_file():
+        credentials_dir = os.environ.get("CREDENTIALS_DIRECTORY")
+        if credentials_dir:
+            credentials, _ = google.auth.load_credentials_from_file(
+                Path(credentials_dir) / "google.json", scopes=[SHEETS_SCOPE],
+            )
+        elif "GOOGLE_APPLICATION_CREDENTIALS" not in os.environ and LOCAL_CREDENTIALS.is_file():
             credentials, _ = google.auth.load_credentials_from_file(LOCAL_CREDENTIALS, scopes=[SHEETS_SCOPE])
         else:
             credentials, _ = google.auth.default(scopes=[SHEETS_SCOPE])
@@ -358,6 +379,22 @@ def write_payments(session, selected):
 
 
 class PaymentsHandler(BaseHTTPRequestHandler):
+    def account(self):
+        if self.headers.get_all("Host") != [self.server.host]:
+            return None
+        if not self.server.shared:
+            return "local"
+        users = self.headers.get_all("X-Remote-User-Id", [])
+        if len(users) != 1 or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", users[0]):
+            return None
+        return users[0]
+
+    def token(self, account):
+        return hmac.new(self.server.secret, account.encode("ascii"), "sha256").hexdigest()
+
+    def address_string(self):
+        return "panel" if self.server.shared else super().address_string()
+
     def reply(self, status, body, content_type="application/json; charset=utf-8"):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
@@ -373,12 +410,13 @@ class PaymentsHandler(BaseHTTPRequestHandler):
         self.reply(status, json.dumps(data, ensure_ascii=False).encode())
 
     def do_GET(self):
-        if self.headers.get("Host") != HOST:
-            return self.reply_json(403, {"error": "Недопустимый адрес."})
+        account = self.account()
+        if account is None:
+            return self.reply_json(403, {"error": "Откройте проверку оплат через панель OQ."})
         if self.path == "/":
             page = Path(__file__).with_name("payments.html").read_text(encoding="utf-8")
             today = datetime.now(MOSCOW).date()
-            page = (page.replace("{{TOKEN}}", self.server.token)
+            page = (page.replace("{{TOKEN}}", self.token(account))
                     .replace("{{FIRST_CHECK_DATE}}", FIRST_CHECK_DATE.isoformat())
                     .replace("{{MONTH_START}}", max(FIRST_CHECK_DATE, today.replace(day=1)).isoformat())
                     .replace("{{TODAY}}", today.isoformat()))
@@ -389,10 +427,13 @@ class PaymentsHandler(BaseHTTPRequestHandler):
         self.reply_json(404, {"error": "Страница не найдена."})
 
     def do_POST(self):
+        account = self.account()
+        tokens = self.headers.get_all("X-Payments-Token", [])
         if (
-            self.headers.get("Host") != HOST
-            or self.headers.get("Origin") != f"http://{HOST}"
-            or not secrets.compare_digest(self.headers.get("X-Payments-Token", ""), self.server.token)
+            account is None
+            or self.headers.get_all("Origin") != [self.server.origin]
+            or len(tokens) != 1 or not re.fullmatch(r"[0-9a-f]{64}", tokens[0])
+            or not secrets.compare_digest(tokens[0], self.token(account))
         ):
             return self.reply_json(403, {"error": "Обновите страницу проверки оплат."})
         if self.path not in {"/preview", "/save"}:
@@ -404,17 +445,39 @@ class PaymentsHandler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
                 raise ValueError
-            result = self.preview(body) if self.path == "/preview" else self.save(body)
+            result = self.server.reconciliation.execute(self.path[1:], body, account, wait=False)
             self.reply_json(200, result)
         except (KeyError, TypeError, ValueError):
             self.reply_json(400, {"error": "Проверьте период или выбранные оплаты."})
+        except PaymentBusyError as exc:
+            self.reply_json(503, {"error": str(exc)})
         except PaymentError as exc:
             self.reply_json(409, {"error": str(exc)})
         except Exception as exc:
             print(f"Сбой {self.path}: {type(exc).__name__}", file=sys.stderr)
             self.reply_json(502, {"error": "Проверьте соединение с Google Таблицами и состояние записей перед повтором."})
 
-    def preview(self, body):
+
+class Reconciliation:
+    def __init__(self):
+        self.plans = {}
+        self.lock = Lock()
+
+    def execute(self, action, body, account, wait=True):
+        if not self.lock.acquire(blocking=wait):
+            raise PaymentBusyError("Сейчас выполняется другая проверка или запись. Повторите попытку после её завершения.")
+        try:
+            now = monotonic()
+            self.plans = {owner: plan for owner, plan in self.plans.items() if plan[0] > now}
+            if action == "preview":
+                return self.preview(body, account)
+            if action == "save":
+                return self.save(body, account)
+            raise ValueError
+        finally:
+            self.lock.release()
+
+    def preview(self, body, account):
         start = date.fromisoformat(body["start"])
         end = date.fromisoformat(body["end"])
         today = datetime.now(MOSCOW).date()
@@ -424,7 +487,7 @@ class PaymentsHandler(BaseHTTPRequestHandler):
             raise PaymentError("Выберите период, который заканчивается не позже сегодняшнего дня.")
         start = start.replace(day=1)
         end = min(today, end.replace(day=monthrange(end.year, end.month)[1]))
-        self.server.plan = None
+        self.plans.pop(account, None)
         snapshots = {}
         warnings = []
         with google_session() as session:
@@ -460,14 +523,14 @@ class PaymentsHandler(BaseHTTPRequestHandler):
                 if number in options:
                     choices[key] = (tab, by_number[number], options[number])
         plan_id = secrets.token_urlsafe(24)
-        self.server.plan = (plan_id, snapshots, choices)
+        self.plans[account] = (monotonic() + PLAN_LIFETIME, plan_id, snapshots, choices)
         return {"plan": plan_id, "rows": preview, "warnings": warnings, "start": start.isoformat(), "end": end.isoformat()}
 
-    def save(self, body):
-        plan = self.server.plan
-        if not plan or body["plan"] != plan[0]:
+    def save(self, body, account):
+        plan = self.plans.get(account)
+        if not plan or body["plan"] != plan[1]:
             raise PaymentError("Результат проверки устарел. Проверьте оплату ещё раз.")
-        _, snapshots, choices = plan
+        _, _, snapshots, choices = plan
         selected = {}
         unchanged = 0
         if not isinstance(body["rows"], dict):
@@ -488,6 +551,7 @@ class PaymentsHandler(BaseHTTPRequestHandler):
                 selected[(tab, row.number)] = total
         if not selected:
             if unchanged:
+                self.plans.pop(account, None)
                 return {"updated": 0, "unchanged": unchanged}
             raise PaymentError("Выберите хотя бы одно поступление.")
         affected = {tab for tab, _ in selected}
@@ -495,7 +559,7 @@ class PaymentsHandler(BaseHTTPRequestHandler):
             for tab in affected:
                 if read_sheet(session, tab) != snapshots[tab]:
                     raise PaymentError(f"Лист «{tab.title}» изменился после проверки. Проверьте оплату ещё раз.")
-            self.server.plan = None
+            self.plans.pop(account, None)
             write_payments(session, selected)
             saved_rows = {(tab, row.number): row for tab in affected for row in read_sheet(session, tab)}
             original = {(tab, row.number): row for tab in affected for row in snapshots[tab]}
@@ -507,10 +571,46 @@ class PaymentsHandler(BaseHTTPRequestHandler):
 
 
 def main():
-    with HTTPServer(("127.0.0.1", 8765), PaymentsHandler) as server:
-        server.token = secrets.token_urlsafe(32)
-        server.plan = None
-        print(f"Проверка оплаты доступна на http://{HOST}/", flush=True)
+    parser = argparse.ArgumentParser(description="Проверка оплаты субаренды")
+    parser.add_argument("--socket", type=Path, help="Сокет для прокси панели")
+    parser.add_argument("--origin", default=LOCAL_ORIGIN, help="Адрес панели с протоколом HTTPS")
+    parser.add_argument("--github", type=Path, help="Настройки закрытого репозитория рабочего стола")
+    options = parser.parse_args()
+    origin = urlsplit(options.origin)
+    if options.socket is None:
+        if options.origin != LOCAL_ORIGIN:
+            parser.error("Для общего доступа укажите --socket.")
+        server = ThreadingHTTPServer(("127.0.0.1", 8765), PaymentsHandler)
+    else:
+        if (
+            origin.scheme != "https" or not origin.hostname or origin.username is not None
+            or origin.path or origin.query or origin.fragment
+        ):
+            parser.error("Укажите HTTPS-адрес панели без пути.")
+        if not hasattr(socketserver, "UnixStreamServer"):
+            parser.error("Серверный режим требует поддержки сокетов Unix.")
+        class PanelServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+            daemon_threads = True
+
+        server = PanelServer(str(options.socket), PaymentsHandler)
+        try:
+            os.chmod(options.socket, 0o660)
+        except OSError:
+            server.server_close()
+            raise
+    with server:
+        server.host = origin.netloc
+        server.origin = options.origin
+        server.shared = options.socket is not None
+        server.secret = secrets.token_bytes(32)
+        server.reconciliation = Reconciliation()
+        settings = options.github
+        if settings is None and not server.shared and LOCAL_GITHUB_SETTINGS.is_file():
+            settings = LOCAL_GITHUB_SETTINGS
+        if settings:
+            from payments_github import serve_queue
+            Thread(target=serve_queue, args=(settings, server.reconciliation.execute, PaymentError), daemon=True).start()
+        print(f"Сервис проверки оплаты запущен для {options.origin}", flush=True)
         server.serve_forever()
 
 
