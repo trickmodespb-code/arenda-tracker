@@ -123,12 +123,12 @@ button.ghost.link{font-size:13px;font-family:var(--f-body);font-weight:500;color
 .kc-table td:nth-child(2){min-width:145px}
 .kc-table td:last-child{min-width:180px}
 .kc-table td.kc-ip{min-width:14ch;white-space:nowrap}
-.kc-table button{border:0;padding:0;background:transparent;color:var(--accent);text-align:left;white-space:normal;font-weight:600}
-.kc-table button:hover{text-decoration:underline}
+.kc-table button,.kc-result-link{border:0;padding:0;background:transparent;color:var(--accent);text-align:left;white-space:normal;font-weight:600;overflow-wrap:anywhere}
+.kc-table button:hover,.kc-result-link:hover{text-decoration:underline}
 .kc-tools,.kc-detail{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between}
 .kc-tools a{color:var(--accent)}
 .kc-detail h2{font-size:20px;margin:0}
-#search.kc-search{width:320px}
+#search.kc-search{width:385px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips button{border-radius:999px;padding:5px 12px;font-size:13px;display:inline-flex;gap:6px;align-items:center}
 .chips button[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
@@ -136,6 +136,9 @@ button.ghost.link{font-size:13px;font-family:var(--f-body);font-weight:500;color
 .kc{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;display:flex;flex-direction:column;gap:10px}
 .kc-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
 .kc-head h2{margin:0;font-size:16px;font-weight:600}
+.kc-results{list-style:none;margin:0;padding:0}
+.kc-result{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;padding:8px 0;border-top:1px solid var(--line)}
+.kc-result .r-sub{overflow-wrap:anywhere}
 .ct{border-top:1px solid var(--line);padding-top:10px;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:8px 20px}
 .ct:first-of-type{border-top:0;padding-top:0}
 .ct-main{display:flex;flex-direction:column;gap:3px;min-width:0}
@@ -873,7 +876,16 @@ legend{padding:0;margin-bottom:8px}
   const needsContractAttention = ({ s }) => s.state !== 'archived' && (s.task || s.check || s.stale);
   const isSub = x => x.kind === 'sublease';
   const partyLabel = x => isSub(x) ? 'Субарендатор' : 'Арендодатель';
-  const cMatch = x => !q || [x.kc, x.landlord, x.ip, x.number, x.inn, x.contacts, x.kind === 'sublease' ? 'субаренда субарендатор' : ''].join(' ').toLowerCase().includes(q);
+  const searchWords = text => text.toLowerCase().replace(/ё/g, 'е').match(/[\p{L}\p{N}]+/gu) || [];
+  function searchMatcher(query) {
+    if (!query) return () => true;
+    const words = searchWords(query);
+    return fields => {
+      const text = searchWords(fields.join(' ')).join(' ');
+      return words.length > 0 && words.every(word => text.includes(word));
+    };
+  }
+  const cMatch = (x, matches) => matches([x.kc, x.landlord, x.ip, x.number, x.inn, x.contacts, x.email, isSub(x) ? 'субаренда субарендатор' : 'аренда арендодатель']);
 
   function centerKey(value) {
     return value.toLowerCase().replace(/ё/g, 'е')
@@ -972,7 +984,7 @@ legend{padding:0;margin-bottom:8px}
     $('#addBtn').disabled = busy || !cfg;
     $('#app').classList.toggle('kc-wide', showDirectory);
     $('#search').classList.toggle('kc-search', isKc || filter === 'todo');
-    $('#search').placeholder = isListings ? 'Поиск по адресу или сотруднику' : showDirectory ? 'Поиск по названию, номеру или адресу КЦ' : 'Поиск по КЦ, арендодателю или договору';
+    $('#search').placeholder = isListings ? 'Поиск по адресу или сотруднику' : showDirectory ? 'КЦ, арендодатель, номер договора или ИНН' : 'Поиск по КЦ, арендодателю или договору';
 
     // сверка актов не зависит от списка объектов: показываем её вместо списка
     const rc = filter === 'recon';
@@ -984,11 +996,15 @@ legend{padding:0;margin-bottom:8px}
 
     const list = $('#list');
     if (!cfg) { list.innerHTML = ''; return; }
-    if (isKc) return renderKc(list, cs);
+    if (isKc) return renderKc(list, cs, searchMatcher(q));
     if (filter === 'todo') {
-      const tasks = cTasks.filter(r => cMatch(r.x));
-      list.innerHTML = tasks.length ? tasks.map(r => contractTask(r.x, r.s)).join('')
-        : `<div class="empty">${q ? 'Договоры не найдены.' : 'На сегодня задач по договорам нет.'}</div>`;
+      if (q) {
+        const matches = searchMatcher(q);
+        const results = cs.filter(({ x }) => cMatch(x, matches));
+        list.innerHTML = results.length ? contractSearchResults(results) : '<div class="empty">Договоры не найдены.</div>';
+        return;
+      }
+      list.innerHTML = cTasks.length ? cTasks.map(r => contractTask(r.x, r.s)).join('') : '<div class="empty">На сегодня задач по договорам нет.</div>';
       return;
     }
     let rows = { active, due, archive }[listingFilter];
@@ -1006,7 +1022,7 @@ legend{padding:0;margin-bottom:8px}
   }
 
   // --- договоры: отрисовка ---
-  function renderKc(list, cs) {
+  function renderKc(list, cs, matches) {
     if (kcSelected) {
       const center = kcDirectory?.byCode.get(kcSelected);
       const attention = kcSelected === KC_ATTENTION;
@@ -1014,31 +1030,46 @@ legend{padding:0;margin-bottom:8px}
       $('#kcAddress').textContent = center ? [`КЦ № ${center.code}`, center.address].filter(Boolean).join(' · ') : '';
       const scoped = attention ? cs.filter(needsContractAttention)
         : cs.filter(({ x }) => (centerForContract(x)?.code || KC_OUTSIDE) === kcSelected);
-      return renderContracts(list, scoped, center, attention);
+      return renderContracts(list, scoped, center, attention, matches);
     }
     const outside = cs.filter(({ x }) => !centerForContract(x)).length;
     $('#kcOutside').textContent = `Договоры вне справочника${outside ? ` (${outside})` : ''}`;
     $('#cAttention').textContent = cs.filter(needsContractAttention).length;
+    const found = q ? cs.filter(({ x }) => cMatch(x, matches)) : [];
+    const results = found.length ? contractSearchResults(found) : '';
     if (!kcDirectory) {
-      list.innerHTML = `<div class="empty">${kcError ? 'Список копицентров недоступен.' : 'Загружаю список копицентров…'}</div>`;
+      list.innerHTML = results + `<div class="empty">${kcError ? 'Список копицентров недоступен.' : 'Загружаю список копицентров…'}</div>`;
       return;
     }
-    const normalizeSearch = value => value.toLowerCase().replace(/ё/g, 'е');
-    const rows = kcDirectory.rows.filter(row => !q || row.values.some(value => normalizeSearch(value).includes(normalizeSearch(q))));
-    if (!rows.length) { list.innerHTML = '<div class="empty">Копицентры не найдены.</div>'; return; }
+    const rows = kcDirectory.rows.filter(row => matches(row.values));
+    if (!rows.length) {
+      list.innerHTML = results || `<div class="empty">${q ? 'Копицентры и договоры не найдены.' : 'Справочник КЦ пуст.'}</div>`;
+      return;
+    }
     const scrollLeft = list.querySelector('.kc-directory')?.scrollLeft || 0;
     const nameColumn = kcDirectory.headers.findIndex(header => header.toLowerCase() === 'кц');
     const ipColumn = kcDirectory.headers.findIndex(header => header.toLowerCase() === 'ип');
-    list.innerHTML = `<div class="kc-directory" tabindex="0" aria-label="Список копицентров"><table class="kc-table">
+    list.innerHTML = results + `<div class="kc-directory" tabindex="0" aria-label="Список копицентров"><table class="kc-table">
       <thead><tr>${kcDirectory.headers.map(header => `<th scope="col">${esc(header)}</th>`).join('')}</tr></thead>
       <tbody>${rows.map(row => `<tr>${row.values.map((value, i) => `<td${i === ipColumn ? ' class="kc-ip"' : ''}>${i === nameColumn && row.code
         ? `<button type="button" data-kc-code="${esc(row.code)}">${esc(value)}</button>` : esc(value)}</td>`).join('')}</tr>`).join('')}</tbody>
     </table></div>`;
-    list.firstElementChild.scrollLeft = scrollLeft;
+    list.querySelector('.kc-directory').scrollLeft = scrollLeft;
   }
   const cPill = s => `<span class="pill ${s.cls}">${esc(s.label)}</span>`;
-  function renderContracts(list, cs, center, attention) {
-    let rows = cs.filter(r => cMatch(r.x));
+  function contractSearchResults(rows) {
+    rows.sort((a, b) => Number(a.x.status === 'archived') - Number(b.x.status === 'archived'));
+    return `<section class="kc" aria-labelledby="kcSearchTitle"><div class="kc-head"><h2 id="kcSearchTitle">Договоры</h2><span class="count">${rows.length}</span></div>
+      <ul class="kc-results">${rows.map(({ x, s }) => {
+        const details = [centerForContract(x)?.name || x.kc, x.number, x.inn && `ИНН ${x.inn}`, isSub(x) && 'Внешняя субаренда'].filter(Boolean);
+        return `<li class="kc-result"><div>
+          <button type="button" class="kc-result-link" data-ca="card" data-cid="${x.id}" ${dis()}>${esc(x.landlord || partyLabel(x) + ' не указан')}</button>
+          <div class="r-sub">${esc(details.join(' · '))}</div>
+        </div>${cPill(s)}</li>`;
+      }).join('')}</ul></section>`;
+  }
+  function renderContracts(list, cs, center, attention, matches) {
+    let rows = cs.filter(r => cMatch(r.x, matches));
     if (!attention) {
       $('#cChips').innerHTML = C_FILTERS.map(([key, label, fn]) =>
         `<button type="button" data-cf="${key}" aria-pressed="${cFilter === key}">${label} <span class="count">${cs.filter(r => fn(r.s, r.x)).length}</span></button>`).join('');
