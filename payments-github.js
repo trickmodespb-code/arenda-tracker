@@ -28,9 +28,18 @@ function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+async function timedFetch(url, options) {
+  try {
+    return await fetch(url, {...options, signal: AbortSignal.timeout(20_000)});
+  } catch (error) {
+    if (error.name === 'TimeoutError') throw new Error('GitHub не ответил за 20 секунд.');
+    throw new Error('Не удалось подключиться к GitHub. Проверьте интернет и повторите запрос.');
+  }
+}
+
 export async function connect() {
   const session = currentSession();
-  const settings = await fetch('payments-github-config.json', {cache: 'no-store', redirect: 'error'});
+  const settings = await timedFetch('payments-github-config.json', {cache: 'no-store', redirect: 'error'});
   if (!settings.ok) throw new Error('Подключение проверки оплат ещё не настроено.');
   const config = await settings.json();
   if (config.repo.toLowerCase() !== `${session.owner}/${session.repo}`.toLowerCase()) {
@@ -38,7 +47,7 @@ export async function connect() {
   }
   const base = `https://api.github.com/repos/${encodeURIComponent(session.owner)}/${encodeURIComponent(session.repo)}`;
   async function api(path, options = {}) {
-    return fetch(base + path, {
+    return timedFetch(base + path, {
       ...options,
       headers: {
         Accept: 'application/vnd.github+json',
@@ -67,7 +76,7 @@ export async function connect() {
   );
   const publicKey = toBase64(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)));
 
-  return async function request(action, body) {
+  return async function request(action, body, reportStatus = () => {}) {
     const random = Array.from(crypto.getRandomValues(new Uint8Array(16)),
       byte => byte.toString(16).padStart(2, '0')).join('');
     const id = `${Date.now()}-${random}`;
@@ -85,8 +94,14 @@ export async function connect() {
       content: toBase64(encode.encode(JSON.stringify(envelope))),
     });
     let response;
+    reportStatus('Отправляю запрос обработчику…');
     for (let attempt = 0; attempt < 3; attempt++) {
-      response = await api(path, {method: 'PUT', body: packed});
+      try {
+        response = await api(path, {method: 'PUT', body: packed});
+      } catch (error) {
+        if (action === 'save') throw new Error('Ответ GitHub задержался. Проверьте значения в таблице перед повторной записью.');
+        throw error;
+      }
       if (response.ok) break;
       if (response.status !== 409 || attempt === 2) {
         throw new Error(`Рабочий стол не смог отправить запрос в GitHub (HTTP ${response.status}).`);
@@ -94,11 +109,27 @@ export async function connect() {
       if ((await api(path + ref)).ok) break;
       await delay(300 * (attempt + 1));
     }
+    const waiting = action === 'save'
+      ? 'Запрос на запись отправлен. Жду подтверждения Google Таблиц…'
+      : 'Запрос отправлен. Жду результата сверки из 1С…';
+    reportStatus(waiting);
     const deadline = Date.now() + (action === 'save' ? 240_000 : 960_000);
+    let failedPolls = 0;
     while (Date.now() < deadline) {
       await delay(8000);
-      response = await api(path + ref);
-      if (response.status >= 500) continue;
+      try {
+        response = await api(path + ref);
+        if (response.status >= 500) throw new Error('GitHub временно недоступен.');
+      } catch (error) {
+        if (++failedPolls >= 3) {
+          if (action === 'save') throw new Error('Связь с GitHub прервалась. Проверьте таблицу перед повторной записью.');
+          throw error;
+        }
+        reportStatus('Связь с GitHub прервалась. Повторяю получение результата…');
+        continue;
+      }
+      if (failedPolls) reportStatus(waiting);
+      failedPolls = 0;
       if (!response.ok) throw new Error(`Рабочий стол потерял доступ к запросу в GitHub (HTTP ${response.status}).`);
       const item = await response.json();
       const result = JSON.parse(decode.decode(fromBase64(item.content)));

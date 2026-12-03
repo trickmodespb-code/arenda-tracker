@@ -16,6 +16,7 @@
   button:not(:disabled){cursor:pointer}
   button.primary:not(:disabled){background:#185c46;color:white;border-color:#185c46}
   #status{min-height:1.5em}
+  #elapsed{font-variant-numeric:tabular-nums}
   .scroll{overflow-x:auto}
   table{width:100%;border-collapse:collapse;text-align:left}
   th,td{padding:10px 8px;border-bottom:1px solid GrayText;vertical-align:top}
@@ -33,13 +34,14 @@
 <main>
   <h1>Проверка оплаты субаренды</h1>
   <p><a id="spreadsheet" href="https://docs.google.com/spreadsheets/d/1Cn2XmYdFG3t5jDuAHs_z8_GVVE8AJKQnt81RBd2kbu8/edit" target="_blank" rel="noopener noreferrer">Копия Субаренда OQprint</a></p>
-  <p>Проверка охватывает все поступления за месяцы, которые попадают в выбранный период.</p>
+  <p>Проверка охватывает все поступления за выбранные месяцы. Сверка за полный месяц может занять несколько минут.</p>
   <form id="period">
     <label>Дата с<input id="start" type="date" min="{{FIRST_CHECK_DATE}}" max="{{TODAY}}" value="{{MONTH_START}}" required></label>
     <label>Дата по<input id="end" type="date" min="{{FIRST_CHECK_DATE}}" max="{{TODAY}}" value="{{TODAY}}" required></label>
     <button type="submit" id="check" class="primary">Найти поступления в 1С</button>
   </form>
   <p id="status" role="status" aria-live="polite"></p>
+  <p id="elapsed" role="timer" hidden></p>
   <ul id="warnings" hidden></ul>
   <section id="results" hidden>
     <p>Отметьте оплаты за месяц. Общая сумма попадёт в S, даты поступлений в T.</p>

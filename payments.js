@@ -5,6 +5,7 @@ const form = byId('period');
 const check = byId('check');
 const save = byId('save');
 const status = byId('status');
+const elapsed = byId('elapsed');
 const warnings = byId('warnings');
 const results = byId('results');
 const rows = byId('rows');
@@ -29,8 +30,9 @@ if (token === '{{TOKEN}}') {
 
 async function request(path, data) {
   if (token === '{{TOKEN}}') {
+    status.textContent = 'Подключаюсь к закрытому репозиторию GitHub…';
     githubRequest ??= await import('./payments-github.js').then(module => module.connect());
-    return githubRequest(path, data);
+    return githubRequest(path, data, message => { status.textContent = message; });
   }
   const response = await fetch(path, {
     method: 'POST',
@@ -40,6 +42,23 @@ async function request(path, data) {
   const body = await response.json();
   if (!response.ok) throw new Error(body.error);
   return body;
+}
+
+function showElapsed() {
+  if (!elapsed) return () => {};
+  const started = performance.now();
+  function update() {
+    const seconds = Math.floor((performance.now() - started) / 1000);
+    const minutes = Math.floor(seconds / 60);
+    elapsed.textContent = `Прошло ${minutes} мин ${seconds % 60} с`;
+  }
+  update();
+  elapsed.hidden = false;
+  const timer = setInterval(update, 1000);
+  return () => {
+    clearInterval(timer);
+    elapsed.hidden = true;
+  };
 }
 
 function pickedRows() {
@@ -125,6 +144,7 @@ form.addEventListener('submit', async event => {
   results.hidden = true;
   warnings.hidden = true;
   status.textContent = 'Сверяю месячные листы с банковскими поступлениями в 1С…';
+  const stopTimer = showElapsed();
   try {
     const data = await request('preview', {start: start.value, end: end.value});
     plan = data.plan;
@@ -143,6 +163,7 @@ form.addEventListener('submit', async event => {
   } catch (error) {
     status.textContent = error.message;
   } finally {
+    stopTimer();
     check.disabled = false;
     start.disabled = end.disabled = false;
   }
