@@ -608,8 +608,10 @@ def main():
         if settings is None and not server.shared and LOCAL_GITHUB_SETTINGS.is_file():
             settings = LOCAL_GITHUB_SETTINGS
         if settings:
+            from kc_directory import serve_directory
             from payments_github import serve_queue
             Thread(target=serve_queue, args=(settings, server.reconciliation.execute, PaymentError), daemon=True).start()
+            Thread(target=serve_directory, args=(google_session,), daemon=True).start()
         print(f"Сервис проверки оплаты запущен для {options.origin}", flush=True)
         server.serve_forever()
 
