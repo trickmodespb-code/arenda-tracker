@@ -57,6 +57,16 @@ class SheetRow:
     inn: str
     amount: dict
     paid_on: dict
+    amount_text: str = ""
+    dates_text: str = ""
+
+    @property
+    def filled(self):
+        return bool(self.amount or self.paid_on)
+
+    @property
+    def has_formula(self):
+        return "formulaValue" in self.amount or "formulaValue" in self.paid_on
 
 
 @dataclass(frozen=True)
@@ -72,6 +82,27 @@ class Receipt:
             "date": self.paid_on.isoformat(),
             "purpose": self.purpose,
         }
+
+
+@dataclass(frozen=True)
+class PaymentTotal:
+    amount: Decimal
+    dates: tuple[date, ...]
+
+    @classmethod
+    def from_receipts(cls, receipts):
+        return cls(sum(receipt.amount for receipt in receipts),
+                   tuple(sorted(receipt.paid_on for receipt in receipts)))
+
+    def values(self):
+        amount = {"numberValue": float(self.amount)}
+        if len(self.dates) == 1:
+            return amount, {"numberValue": (self.dates[0] - SHEETS_EPOCH).days}
+        return amount, {"stringValue": "\n".join(f"{day:%d.%m.%Y}" for day in self.dates)}
+
+    def matches(self, row):
+        amount, dates = self.values()
+        return row.amount == amount and row.paid_on == dates
 
 
 def normalize_inn(value):
@@ -246,6 +277,7 @@ def read_sheet(session, tab):
         SheetRow(
             number, cell_text(row, 0), sheet_inn(row),
             cell_value(row, 4), cell_value(row, 5),
+            cell_text(row, 4), cell_text(row, 5),
         )
         for number, row in enumerate(row_data[1:], 2)
         if cell_text(row, 0) or cell_text(row, 1)
@@ -258,29 +290,35 @@ def prepare_rows(rows, receipts):
     choices = {}
     for row in rows:
         payments = sorted(receipts.get(row.inn, ()), key=lambda item: item.paid_on)
-        rent_payments = [payment for payment in payments if payment.rent]
-        selected = None
-        if row.amount and row.paid_on:
-            status = "Заполнено"
-        elif row.amount or row.paid_on:
-            status = "Заполнена только сумма или дата"
+        minimum = 2 if row.filled else 1
+        selected = []
+        if row.has_formula:
+            status = "Сумма или дата рассчитывается формулой"
         elif not row.inn:
             status = "Нет ИНН в P"
         elif counts[row.inn] != 1:
             status = "ИНН встречается в нескольких строках"
-        elif not payments:
-            status = "Поступления не найдены"
-        else:
+        elif len(payments) >= minimum:
             choices[row.number] = payments
-            if len(rent_payments) == 1:
-                status = "Найдена оплата аренды"
-                selected = payments.index(rent_payments[0])
-            elif rent_payments:
-                status = "Найдено несколько оплат аренды"
+            rent_indices = [index for index, payment in enumerate(payments) if payment.rent]
+            if len(rent_indices) < minimum or (row.filled and len(rent_indices) != len(payments)):
+                status = "Проверьте назначение поступлений"
             else:
-                status = "Проверьте назначение поступления"
+                total = PaymentTotal.from_receipts([payments[index] for index in rent_indices])
+                if total.matches(row):
+                    status = "Оплаты уже учтены"
+                else:
+                    selected = rent_indices
+                    status = "Найдено несколько оплат аренды" if len(selected) > 1 else "Найдена оплата аренды"
+        elif row.amount and row.paid_on:
+            status = "Заполнено"
+        elif row.filled:
+            status = "Заполнена только сумма или дата"
+        else:
+            status = "Поступления не найдены"
         preview.append({
-            "row": row.number, "tenant": row.tenant, "status": status, "selected": selected,
+            "row": row.number, "tenant": row.tenant, "status": status, "selected": selected, "minimum": minimum,
+            "current": {"amount": row.amount_text, "dates": row.dates_text} if row.filled else None,
             "payments": [payment.as_json() for payment in choices.get(row.number, ())],
         })
     return preview, choices
@@ -288,15 +326,22 @@ def prepare_rows(rows, receipts):
 
 def write_payments(session, selected):
     requests = []
-    for (tab, row_number), receipt in selected.items():
-        if receipt.paid_on.replace(day=1) != tab.month:
+    for (tab, row_number), total in selected.items():
+        if any(day.replace(day=1) != tab.month for day in total.dates):
             raise PaymentError(f"Дата поступления не соответствует листу «{tab.title}».")
+        amount, dates = total.values()
+        if len(total.dates) == 1:
+            date_format = {"numberFormat": {"type": "DATE", "pattern": "dd.mm.yyyy"}}
+            format_fields = "userEnteredFormat.numberFormat"
+        else:
+            date_format = {"numberFormat": {"type": "TEXT"}, "wrapStrategy": "WRAP"}
+            format_fields = "userEnteredFormat.numberFormat,userEnteredFormat.wrapStrategy"
         requests.extend([
             {"updateCells": {
                 "start": {"sheetId": tab.sheet_id, "rowIndex": row_number - 1, "columnIndex": 18},
                 "rows": [{"values": [
-                    {"userEnteredValue": {"numberValue": float(receipt.amount)}},
-                    {"userEnteredValue": {"numberValue": (receipt.paid_on - SHEETS_EPOCH).days}},
+                    {"userEnteredValue": amount},
+                    {"userEnteredValue": dates},
                 ]}],
                 "fields": "userEnteredValue",
             }},
@@ -305,8 +350,8 @@ def write_payments(session, selected):
                     "sheetId": tab.sheet_id, "startRowIndex": row_number - 1, "endRowIndex": row_number,
                     "startColumnIndex": 19, "endColumnIndex": 20,
                 },
-                "cell": {"userEnteredFormat": {"numberFormat": {"type": "DATE", "pattern": "dd.mm.yyyy"}}},
-                "fields": "userEnteredFormat.numberFormat",
+                "cell": {"userEnteredFormat": date_format},
+                "fields": format_fields,
             }},
         ])
     sheet_request(session, "batchUpdate", {"requests": requests})
@@ -372,10 +417,13 @@ class PaymentsHandler(BaseHTTPRequestHandler):
     def preview(self, body):
         start = date.fromisoformat(body["start"])
         end = date.fromisoformat(body["end"])
+        today = datetime.now(MOSCOW).date()
         if start < FIRST_CHECK_DATE or end < FIRST_CHECK_DATE:
             raise PaymentError("Проверка доступна с 1 ноября 2026 года.")
-        if not start <= end <= datetime.now(MOSCOW).date():
+        if not start <= end <= today:
             raise PaymentError("Выберите период, который заканчивается не позже сегодняшнего дня.")
+        start = start.replace(day=1)
+        end = min(today, end.replace(day=monthrange(end.year, end.month)[1]))
         self.server.plan = None
         snapshots = {}
         warnings = []
@@ -400,19 +448,20 @@ class PaymentsHandler(BaseHTTPRequestHandler):
         preview, choices = [], {}
         for tab, rows in snapshots.items():
             counts = Counter(row.inn for row in rows if row.inn)
-            inns = {r.inn for r in rows if r.inn and counts[r.inn] == 1 and not r.amount and not r.paid_on}
+            inns = {r.inn for r in rows if r.inn and counts[r.inn] == 1 and not r.has_formula}
             last = tab.month.replace(day=monthrange(tab.month.year, tab.month.month)[1])
             receipts = read_receipts(inns, max(start, tab.month), min(end, last)) if inns else {}
             tenant_rows, options = prepare_rows(rows, receipts)
+            by_number = {row.number: row for row in rows}
             for row in tenant_rows:
                 number = row["row"]
                 key = f"{tab.sheet_id}:{number}"
                 preview.append({**row, "key": key, "tab": tab.title, "sheetId": tab.sheet_id})
                 if number in options:
-                    choices[key] = (tab, number, options[number])
+                    choices[key] = (tab, by_number[number], options[number])
         plan_id = secrets.token_urlsafe(24)
         self.server.plan = (plan_id, snapshots, choices)
-        return {"plan": plan_id, "rows": preview, "warnings": warnings}
+        return {"plan": plan_id, "rows": preview, "warnings": warnings, "start": start.isoformat(), "end": end.isoformat()}
 
     def save(self, body):
         plan = self.server.plan
@@ -420,14 +469,26 @@ class PaymentsHandler(BaseHTTPRequestHandler):
             raise PaymentError("Результат проверки устарел. Проверьте оплату ещё раз.")
         _, snapshots, choices = plan
         selected = {}
+        unchanged = 0
         if not isinstance(body["rows"], dict):
             raise ValueError
-        for key, index in body["rows"].items():
-            tab, number, options = choices[key]
-            if type(index) is not int or not 0 <= index < len(options):
+        for key, indices in body["rows"].items():
+            tab, row, options = choices[key]
+            minimum = 2 if row.filled else 1
+            if (
+                not isinstance(indices, list) or len(indices) < minimum
+                or any(type(index) is not int or not 0 <= index < len(options) for index in indices)
+                or len(set(indices)) != len(indices)
+            ):
                 raise ValueError
-            selected[(tab, number)] = options[index]
+            total = PaymentTotal.from_receipts([options[index] for index in indices])
+            if total.matches(row):
+                unchanged += 1
+            else:
+                selected[(tab, row.number)] = total
         if not selected:
+            if unchanged:
+                return {"updated": 0, "unchanged": unchanged}
             raise PaymentError("Выберите хотя бы одно поступление.")
         affected = {tab for tab, _ in selected}
         with google_session() as session:
@@ -438,15 +499,11 @@ class PaymentsHandler(BaseHTTPRequestHandler):
             write_payments(session, selected)
             saved_rows = {(tab, row.number): row for tab in affected for row in read_sheet(session, tab)}
             original = {(tab, row.number): row for tab in affected for row in snapshots[tab]}
-            for key, receipt in selected.items():
+            for key, total in selected.items():
                 row = saved_rows.get(key)
-                if (
-                    row is None or row.inn != original[key].inn
-                    or row.amount.get("numberValue") != float(receipt.amount)
-                    or row.paid_on.get("numberValue") != (receipt.paid_on - SHEETS_EPOCH).days
-                ):
+                if row is None or row.inn != original[key].inn or not total.matches(row):
                     raise PaymentError("Google не подтвердил все значения S и T. Сверьте таблицу перед повтором.")
-        return {"updated": len(selected)}
+        return {"updated": len(selected), "unchanged": unchanged}
 
 
 def main():

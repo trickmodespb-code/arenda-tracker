@@ -13,6 +13,7 @@ const start = byId('start');
 const end = byId('end');
 const token = document.querySelector('meta[name="payments-token"]').content;
 const rubles = new Intl.NumberFormat('ru-RU', {style: 'currency', currency: 'RUB'});
+const formatDate = day => day.split('-').reverse().join('.');
 let plan = null;
 
 async function request(path, data) {
@@ -28,10 +29,15 @@ async function request(path, data) {
 
 function pickedRows() {
   const picked = {};
-  for (const select of rows.querySelectorAll('select')) {
-    if (select.value !== '') picked[select.dataset.row] = Number(select.value);
+  for (const group of rows.querySelectorAll('fieldset[data-row]')) {
+    const selected = paymentIndices(group);
+    if (selected.length >= Number(group.dataset.minimum)) picked[group.dataset.row] = selected;
   }
   return picked;
+}
+
+function paymentIndices(group) {
+  return Array.from(group.querySelectorAll('input:checked'), input => Number(input.value));
 }
 
 function renderRow(row) {
@@ -47,25 +53,51 @@ function renderRow(row) {
   }
   const cell = tr.insertCell();
   if (row.payments.length) {
-    const select = document.createElement('select');
-    select.dataset.row = row.key;
-    select.setAttribute('aria-label', `Поступление на листе «${row.tab}», строка ${row.row}`);
-    const purpose = document.createElement('small');
-    select.append(new Option('Пропустить', ''));
-    row.payments.forEach((payment, index) => {
-      const day = payment.date.split('-').reverse().join('.');
-      select.append(new Option(`${day} · ${rubles.format(payment.amount)}`, index));
-    });
-    select.value = row.selected ?? '';
-    function displayPurpose() {
-      purpose.textContent = select.value === '' ? '' : (row.payments[select.value].purpose || 'Без назначения платежа');
+    const group = document.createElement('fieldset');
+    group.className = 'payments';
+    group.dataset.row = row.key;
+    group.dataset.minimum = row.minimum;
+    group.setAttribute('aria-label', `Поступления на листе «${row.tab}», строка ${row.row}`);
+    if (row.current) {
+      const current = document.createElement('small');
+      current.className = 'current';
+      current.textContent = `Сейчас в S — ${row.current.amount || 'пусто'}\nСейчас в T — ${row.current.dates || 'пусто'}`;
+      group.append(current);
     }
-    select.addEventListener('change', () => {
-      displayPurpose();
+    row.payments.forEach((payment, index) => {
+      const label = document.createElement('label');
+      label.className = 'payment';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.value = index;
+      input.checked = row.selected.includes(index);
+      const name = document.createElement('span');
+      name.textContent = `${formatDate(payment.date)} · ${rubles.format(payment.amount)}`;
+      const purpose = document.createElement('small');
+      purpose.textContent = payment.purpose || 'Без назначения платежа';
+      name.append(purpose);
+      label.append(input, name);
+      group.append(label);
+    });
+    const total = document.createElement('small');
+    total.className = 'total';
+    total.setAttribute('aria-live', 'polite');
+    function updateTotal() {
+      const payments = paymentIndices(group).map(index => row.payments[index]);
+      if (payments.length >= row.minimum) {
+        const sum = payments.reduce((amount, payment) => amount + payment.amount, 0);
+        total.textContent = `Итого ${rubles.format(sum)}\n${payments.map(payment => formatDate(payment.date)).join(', ')}`;
+      } else {
+        total.textContent = payments.length ? 'Для обновления отметьте минимум два поступления.' : '';
+      }
+    }
+    group.addEventListener('change', () => {
+      updateTotal();
       save.disabled = !Object.keys(pickedRows()).length;
     });
-    displayPurpose();
-    cell.append(select, purpose);
+    group.append(total);
+    updateTotal();
+    cell.append(group);
   }
   return tr;
 }
@@ -90,7 +122,9 @@ form.addEventListener('submit', async event => {
     rows.replaceChildren(...data.rows.map(renderRow));
     results.hidden = !data.rows.length;
     save.disabled = !Object.keys(pickedRows()).length;
-    status.textContent = data.rows.length ? `Проверено строк: ${data.rows.length}.` : 'Нет строк для проверки в выбранном периоде.';
+    status.textContent = data.rows.length
+      ? `${formatDate(data.start)} – ${formatDate(data.end)}. Проверено строк: ${data.rows.length}.`
+      : 'Нет строк для проверки в выбранном периоде.';
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -111,12 +145,13 @@ save.addEventListener('click', async () => {
   check.disabled = true;
   start.disabled = end.disabled = true;
   save.disabled = true;
-  for (const select of rows.querySelectorAll('select')) select.disabled = true;
+  for (const group of rows.querySelectorAll('fieldset')) group.disabled = true;
   status.textContent = 'Записываю выбранные оплаты…';
   try {
     const data = await request('/save', {plan, rows: picked});
     results.hidden = true;
-    status.textContent = `Заполнены столбцы S и T в строках: ${data.updated}.`;
+    const unchanged = data.unchanged ? ` Уже совпадали: ${data.unchanged}.` : '';
+    status.textContent = `Обновлены столбцы S и T в строках: ${data.updated}.${unchanged}`;
   } catch (error) {
     status.textContent = error.message;
   } finally {
