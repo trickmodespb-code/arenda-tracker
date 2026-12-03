@@ -106,6 +106,8 @@ details.set .grid{padding-top:12px}
 button.ghost.link{font-size:13px;font-family:var(--f-body);font-weight:500;color:var(--accent);padding:2px 6px;vertical-align:middle}
 .t-btns{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;align-items:center}
 .t-btns .help{width:100%;text-align:right}
+.contract-task{grid-template-columns:10px minmax(0,1fr);row-gap:6px}
+.contract-task .t-btns{grid-column:2;justify-content:flex-start;min-width:0}
 /* договоры */
 .cbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -924,7 +926,7 @@ legend{padding:0;margin-bottom:8px}
         <div class="r-sub">${partyLabel(x)}: <b>${esc(x.landlord || 'не указан')}</b>${x.number ? ' · ' + esc(x.number) : ''}${x.ip ? ' · наше ИП ' + esc(x.ip) : ''}</div>
         <div class="ct-contacts">${x.contacts ? linkify(x.contacts) : '<span class="muted">контакты не указаны</span>'}${x.email ? '<br>' + linkify(x.email) : ''}</div>
       </div>
-      <div class="tasks"><div class="task"><span class="dot ${exp || s.days <= 14 ? 'late' : s.days <= 30 ? 'due' : 'ok'}"></span>
+      <div class="tasks"><div class="task contract-task"><span class="dot ${exp || s.days <= 14 ? 'late' : s.days <= 30 ? 'due' : 'ok'}"></span>
         <div><b>${x.snoozeUntil ? 'Связаться по договору' : exp ? 'Договор истёк: продлить или убрать в архив' : `Связаться с ${isSub(x) ? 'субарендатором' : 'арендодателем'} о продлении`}</b>
           <small class="${exp || s.days <= 14 ? 'late' : s.days <= 30 ? 'due' : ''}">${x.snoozeUntil ? 'срок связи ' + fmtFull(x.snoozeUntil) : ''}${x.end ? (x.snoozeUntil ? ' · ' : '') + 'окончание ' + fmtFull(x.end) : ''}${x.autoRenew ? ' · автопролонгация' : ''}</small></div>
         <span class="t-btns">

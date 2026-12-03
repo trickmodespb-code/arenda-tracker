@@ -5,8 +5,10 @@ const form = byId('period');
 const check = byId('check');
 const save = byId('save');
 const status = byId('status');
+const warnings = byId('warnings');
 const results = byId('results');
 const rows = byId('rows');
+const spreadsheet = byId('spreadsheet');
 const start = byId('start');
 const end = byId('end');
 const token = document.querySelector('meta[name="payments-token"]').content;
@@ -34,14 +36,20 @@ function pickedRows() {
 
 function renderRow(row) {
   const tr = document.createElement('tr');
+  const tabLink = document.createElement('a');
+  tabLink.textContent = row.tab;
+  tabLink.href = `${spreadsheet.href}#gid=${row.sheetId}`;
+  tabLink.target = '_blank';
+  tabLink.rel = 'noopener noreferrer';
+  tr.insertCell().append(tabLink);
   for (const value of [row.row, row.tenant || '—', row.status]) {
     tr.insertCell().textContent = value;
   }
   const cell = tr.insertCell();
   if (row.payments.length) {
     const select = document.createElement('select');
-    select.dataset.row = row.row;
-    select.setAttribute('aria-label', `Поступление, строка ${row.row}`);
+    select.dataset.row = row.key;
+    select.setAttribute('aria-label', `Поступление на листе «${row.tab}», строка ${row.row}`);
     const purpose = document.createElement('small');
     select.append(new Option('Пропустить', ''));
     row.payments.forEach((payment, index) => {
@@ -68,14 +76,21 @@ form.addEventListener('submit', async event => {
   start.disabled = end.disabled = true;
   save.disabled = true;
   results.hidden = true;
-  status.textContent = 'Сверяю строки листа с банковскими поступлениями в 1С…';
+  warnings.hidden = true;
+  status.textContent = 'Сверяю месячные листы с банковскими поступлениями в 1С…';
   try {
     const data = await request('/preview', {start: start.value, end: end.value});
     plan = data.plan;
+    warnings.replaceChildren(...data.warnings.map(message => {
+      const item = document.createElement('li');
+      item.textContent = message;
+      return item;
+    }));
+    warnings.hidden = !data.warnings.length;
     rows.replaceChildren(...data.rows.map(renderRow));
     results.hidden = !data.rows.length;
     save.disabled = !Object.keys(pickedRows()).length;
-    status.textContent = data.rows.length ? `Проверено строк: ${data.rows.length}.` : 'На листе нет строк субарендаторов.';
+    status.textContent = data.rows.length ? `Проверено строк: ${data.rows.length}.` : 'Нет строк для проверки в выбранном периоде.';
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -86,6 +101,7 @@ form.addEventListener('submit', async event => {
 
 form.addEventListener('change', () => {
   results.hidden = true;
+  warnings.hidden = true;
   save.disabled = true;
   status.textContent = '';
 });

@@ -19,7 +19,8 @@
   .scroll{overflow-x:auto}
   table{width:100%;border-collapse:collapse;text-align:left}
   th,td{padding:10px 8px;border-bottom:1px solid GrayText;vertical-align:top}
-  th:first-child,td:first-child{width:3rem}
+  th:nth-child(2),td:nth-child(2){width:3rem}
+  td:first-child{min-width:8rem}
   td select{width:100%;min-width:17rem}
   td small{display:block;max-width:32rem;margin-top:5px;overflow-wrap:anywhere}
   #save-bar{margin-top:16px}
@@ -28,18 +29,19 @@
 <script src="/payments.js" defer></script>
 <main>
   <h1>Проверка оплаты субаренды</h1>
-  <p><a href="https://docs.google.com/spreadsheets/d/1Cn2XmYdFG3t5jDuAHs_z8_GVVE8AJKQnt81RBd2kbu8/edit#gid=560141849" target="_blank" rel="noopener noreferrer">Сентябрь 2026 в Google Таблицах</a></p>
+  <p><a id="spreadsheet" href="https://docs.google.com/spreadsheets/d/1Cn2XmYdFG3t5jDuAHs_z8_GVVE8AJKQnt81RBd2kbu8/edit" target="_blank" rel="noopener noreferrer">Копия Субаренда OQprint</a></p>
   <form id="period">
-    <label>Дата с<input id="start" type="date" min="2026-09-01" max="2026-09-30" value="2026-09-01" required></label>
-    <label>Дата по<input id="end" type="date" min="2026-09-01" max="2026-09-30" value="2026-09-30" required></label>
+    <label>Дата с<input id="start" type="date" min="{{FIRST_CHECK_DATE}}" max="{{TODAY}}" value="{{MONTH_START}}" required></label>
+    <label>Дата по<input id="end" type="date" min="{{FIRST_CHECK_DATE}}" max="{{TODAY}}" value="{{TODAY}}" required></label>
     <button type="submit" id="check" class="primary">Найти поступления в 1С</button>
   </form>
   <p id="status" role="status" aria-live="polite"></p>
+  <ul id="warnings" hidden></ul>
   <section id="results" hidden>
-    <p>Проверьте выбранные поступления. Сумма попадёт в S, дата поступления в T.</p>
+    <p>Проверьте выбранные поступления. Сумма попадёт в S, дата в T листа за месяц поступления.</p>
     <div class="scroll">
       <table>
-        <thead><tr><th scope="col">Строка</th><th scope="col">Субарендатор</th><th scope="col">Результат</th><th scope="col">Поступление</th></tr></thead>
+        <thead><tr><th scope="col">Лист</th><th scope="col">Строка</th><th scope="col">Субарендатор</th><th scope="col">Результат</th><th scope="col">Поступление</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </div>

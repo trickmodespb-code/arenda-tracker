@@ -8,20 +8,25 @@ import os
 import re
 import secrets
 import sys
+from calendar import monthrange
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 
-SHEET_ID = 560141849
 SPREADSHEET_ID = "1Cn2XmYdFG3t5jDuAHs_z8_GVVE8AJKQnt81RBd2kbu8"
 SHEETS_URL = f"https://sheets.googleapis.com/v4/spreadsheets/{SPREADSHEET_ID}"
 SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets"
-FIRST_DAY = date(2026, 9, 1)
-LAST_DAY = date(2026, 9, 30)
+MOSCOW = timezone(timedelta(hours=3))
+FIRST_CHECK_DATE = date(2026, 11, 1)
+MONTH_NAMES = (
+    "январь", "февраль", "март", "апрель", "май", "июнь",
+    "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь",
+)
+MONTH_TITLE = re.compile(rf"({'|'.join(MONTH_NAMES)}) ([0-9]{{4}})(?: г\.?)?")
 SHEETS_EPOCH = date(1899, 12, 30)
 HOST = "127.0.0.1:8765"
 LOCAL_CREDENTIALS = Path.home() / ".oq" / "arenda-payments-google.json"
@@ -32,6 +37,17 @@ RENT = re.compile(r"аренд|(?<!\w)АП(?!\w)", re.I)
 
 class PaymentError(Exception):
     pass
+
+
+class SheetLayoutError(PaymentError):
+    pass
+
+
+@dataclass(frozen=True)
+class MonthTab:
+    month: date
+    sheet_id: int
+    title: str
 
 
 @dataclass(frozen=True)
@@ -133,16 +149,36 @@ def read_receipts(inns, start, end):
     return receipts
 
 
-def sheet_request(session, method, payload, fields=None):
-    response = session.post(
-        SHEETS_URL + ":" + method, json=payload, params={"fields": fields} if fields else None,
-        timeout=45, allow_redirects=False,
-    )
+def sheet_response(response):
     if response.status_code == 403:
         raise PaymentError("Google Таблицы отказали в доступе. Для записи нужен доступ редактора к целевой таблице.")
     if response.status_code != 200:
         raise PaymentError(f"Google Таблицы вернули ошибку HTTP {response.status_code}.")
     return response.json()
+
+
+def sheet_request(session, method, payload, fields=None):
+    response = session.post(
+        SHEETS_URL + ":" + method, json=payload, params={"fields": fields} if fields else None,
+        timeout=45, allow_redirects=False,
+    )
+    return sheet_response(response)
+
+
+def month_tabs(session):
+    result = sheet_response(session.get(
+        SHEETS_URL, params={"fields": "sheets(properties(sheetId,title,sheetType,hidden))"},
+        timeout=45, allow_redirects=False,
+    ))
+    tabs = defaultdict(list)
+    for sheet in result.get("sheets", []):
+        properties = sheet["properties"]
+        title = properties["title"]
+        match = MONTH_TITLE.fullmatch(" ".join(title.casefold().split()))
+        if match and int(match[2]) and properties.get("sheetType") == "GRID" and not properties.get("hidden"):
+            month = date(int(match[2]), MONTH_NAMES.index(match[1]) + 1, 1)
+            tabs[month].append(MonthTab(month, properties["sheetId"], title))
+    return tabs
 
 
 def google_session():
@@ -181,23 +217,31 @@ def sheet_inn(row):
     return normalize_inn(cell_text(row, 1)) or normalize_inn(value.get("numberValue"))
 
 
-def read_sheet(session):
+def read_sheet(session, tab):
     result = sheet_request(session, "getByDataFilter", {
         "dataFilters": [{"gridRange": {
-            "sheetId": SHEET_ID, "startColumnIndex": 14, "endColumnIndex": 20,
+            "sheetId": tab.sheet_id, "startColumnIndex": 14, "endColumnIndex": 20,
         }}],
-    }, fields="sheets(properties(sheetId),data(startRow,startColumn,rowData(values(userEnteredValue,effectiveValue,formattedValue))))")
-    sheets = [sheet for sheet in result.get("sheets", []) if sheet["properties"]["sheetId"] == SHEET_ID]
+    }, fields="sheets(properties(sheetId,title,hidden),data(startRow,startColumn,rowData(values(userEnteredValue,effectiveValue,formattedValue))))")
+    sheets = [
+        sheet for sheet in result.get("sheets", [])
+        if sheet["properties"]["sheetId"] == tab.sheet_id
+        and sheet["properties"]["title"] == tab.title
+        and not sheet["properties"].get("hidden")
+    ]
     if len(sheets) != 1 or len(sheets[0].get("data", [])) != 1:
-        raise PaymentError("Лист «сентябрь 2026» не найден.")
+        raise SheetLayoutError(f"Лист «{tab.title}» недоступен или переименован.")
     data = sheets[0]["data"][0]
     row_data = data.get("rowData", [])
     if not row_data or data.get("startRow", 0) != 0 or data.get("startColumn") != 14:
-        raise PaymentError("Google Таблицы не вернули столбцы O–T.")
+        raise SheetLayoutError(f"Лист «{tab.title}». Google Таблицы не вернули столбцы O–T.")
     header = row_data[0]
-    expected = [(1, "инн"), (4, "сентябрь"), (5, "дата поступления дс")]
-    if any(" ".join(cell_text(header, col).split()).lower() != title for col, title in expected):
-        raise PaymentError("Заголовки P, S или T изменились. Проверьте структуру листа.")
+    inn, amount, paid_on = (" ".join(cell_text(header, col).casefold().split()) for col in (1, 4, 5))
+    if (
+        inn != "инн" or paid_on != "дата поступления дс"
+        or amount not in (*MONTH_NAMES, "сумма поступления")
+    ):
+        raise SheetLayoutError(f"Лист «{tab.title}» пропущен. На нём другая структура столбцов P, S и T.")
     return [
         SheetRow(
             number, cell_text(row, 0), sheet_inn(row),
@@ -244,10 +288,12 @@ def prepare_rows(rows, receipts):
 
 def write_payments(session, selected):
     requests = []
-    for row_number, receipt in sorted(selected.items()):
+    for (tab, row_number), receipt in selected.items():
+        if receipt.paid_on.replace(day=1) != tab.month:
+            raise PaymentError(f"Дата поступления не соответствует листу «{tab.title}».")
         requests.extend([
             {"updateCells": {
-                "start": {"sheetId": SHEET_ID, "rowIndex": row_number - 1, "columnIndex": 18},
+                "start": {"sheetId": tab.sheet_id, "rowIndex": row_number - 1, "columnIndex": 18},
                 "rows": [{"values": [
                     {"userEnteredValue": {"numberValue": float(receipt.amount)}},
                     {"userEnteredValue": {"numberValue": (receipt.paid_on - SHEETS_EPOCH).days}},
@@ -256,7 +302,7 @@ def write_payments(session, selected):
             }},
             {"repeatCell": {
                 "range": {
-                    "sheetId": SHEET_ID, "startRowIndex": row_number - 1, "endRowIndex": row_number,
+                    "sheetId": tab.sheet_id, "startRowIndex": row_number - 1, "endRowIndex": row_number,
                     "startColumnIndex": 19, "endColumnIndex": 20,
                 },
                 "cell": {"userEnteredFormat": {"numberFormat": {"type": "DATE", "pattern": "dd.mm.yyyy"}}},
@@ -286,7 +332,11 @@ class PaymentsHandler(BaseHTTPRequestHandler):
             return self.reply_json(403, {"error": "Недопустимый адрес."})
         if self.path == "/":
             page = Path(__file__).with_name("payments.html").read_text(encoding="utf-8")
-            page = page.replace("{{TOKEN}}", self.server.token)
+            today = datetime.now(MOSCOW).date()
+            page = (page.replace("{{TOKEN}}", self.server.token)
+                    .replace("{{FIRST_CHECK_DATE}}", FIRST_CHECK_DATE.isoformat())
+                    .replace("{{MONTH_START}}", max(FIRST_CHECK_DATE, today.replace(day=1)).isoformat())
+                    .replace("{{TODAY}}", today.isoformat()))
             return self.reply(200, page.encode(), "text/html; charset=utf-8")
         if self.path == "/payments.js":
             script = Path(__file__).with_name("payments.js").read_bytes()
@@ -322,45 +372,76 @@ class PaymentsHandler(BaseHTTPRequestHandler):
     def preview(self, body):
         start = date.fromisoformat(body["start"])
         end = date.fromisoformat(body["end"])
-        if not FIRST_DAY <= start <= end <= LAST_DAY:
-            raise PaymentError("Выберите даты в пределах сентября 2026.")
+        if start < FIRST_CHECK_DATE or end < FIRST_CHECK_DATE:
+            raise PaymentError("Проверка доступна с 1 ноября 2026 года.")
+        if not start <= end <= datetime.now(MOSCOW).date():
+            raise PaymentError("Выберите период, который заканчивается не позже сегодняшнего дня.")
         self.server.plan = None
+        snapshots = {}
+        warnings = []
         with google_session() as session:
-            rows = read_sheet(session)
-        counts = Counter(row.inn for row in rows if row.inn)
-        inns = {row.inn for row in rows if counts[row.inn] == 1 and not row.amount and not row.paid_on}
-        receipts = read_receipts(inns, start, end) if inns else {}
-        preview, choices = prepare_rows(rows, receipts)
+            tabs = month_tabs(session)
+            month = start.replace(day=1)
+            while month <= end:
+                candidates = tabs.get(month, ())
+                if len(candidates) != 1:
+                    label = f"{MONTH_NAMES[month.month - 1]} {month.year}"
+                    warnings.append(
+                        f"Есть несколько листов с названием «{label}»." if candidates
+                        else f"Лист «{label}» не найден."
+                    )
+                else:
+                    tab = candidates[0]
+                    try:
+                        snapshots[tab] = read_sheet(session, tab)
+                    except SheetLayoutError as exc:
+                        warnings.append(str(exc))
+                month += timedelta(days=monthrange(month.year, month.month)[1])
+        preview, choices = [], {}
+        for tab, rows in snapshots.items():
+            counts = Counter(row.inn for row in rows if row.inn)
+            inns = {r.inn for r in rows if r.inn and counts[r.inn] == 1 and not r.amount and not r.paid_on}
+            last = tab.month.replace(day=monthrange(tab.month.year, tab.month.month)[1])
+            receipts = read_receipts(inns, max(start, tab.month), min(end, last)) if inns else {}
+            tenant_rows, options = prepare_rows(rows, receipts)
+            for row in tenant_rows:
+                number = row["row"]
+                key = f"{tab.sheet_id}:{number}"
+                preview.append({**row, "key": key, "tab": tab.title, "sheetId": tab.sheet_id})
+                if number in options:
+                    choices[key] = (tab, number, options[number])
         plan_id = secrets.token_urlsafe(24)
-        self.server.plan = (plan_id, rows, choices)
-        return {"plan": plan_id, "rows": preview}
+        self.server.plan = (plan_id, snapshots, choices)
+        return {"plan": plan_id, "rows": preview, "warnings": warnings}
 
     def save(self, body):
         plan = self.server.plan
         if not plan or body["plan"] != plan[0]:
             raise PaymentError("Результат проверки устарел. Проверьте оплату ещё раз.")
-        _, original_rows, choices = plan
+        _, snapshots, choices = plan
         selected = {}
         if not isinstance(body["rows"], dict):
             raise ValueError
-        for row, index in body["rows"].items():
-            number = int(row)
-            if type(index) is not int or number not in choices or not 0 <= index < len(choices[number]):
+        for key, index in body["rows"].items():
+            tab, number, options = choices[key]
+            if type(index) is not int or not 0 <= index < len(options):
                 raise ValueError
-            selected[number] = choices[number][index]
+            selected[(tab, number)] = options[index]
         if not selected:
             raise PaymentError("Выберите хотя бы одно поступление.")
+        affected = {tab for tab, _ in selected}
         with google_session() as session:
-            if read_sheet(session) != original_rows:
-                raise PaymentError("Таблица изменилась после проверки. Проверьте оплату ещё раз.")
+            for tab in affected:
+                if read_sheet(session, tab) != snapshots[tab]:
+                    raise PaymentError(f"Лист «{tab.title}» изменился после проверки. Проверьте оплату ещё раз.")
             self.server.plan = None
             write_payments(session, selected)
-            saved_rows = {row.number: row for row in read_sheet(session)}
-            original = {row.number: row for row in original_rows}
-            for number, receipt in selected.items():
-                row = saved_rows.get(number)
+            saved_rows = {(tab, row.number): row for tab in affected for row in read_sheet(session, tab)}
+            original = {(tab, row.number): row for tab in affected for row in snapshots[tab]}
+            for key, receipt in selected.items():
+                row = saved_rows.get(key)
                 if (
-                    row is None or row.inn != original[number].inn
+                    row is None or row.inn != original[key].inn
                     or row.amount.get("numberValue") != float(receipt.amount)
                     or row.paid_on.get("numberValue") != (receipt.paid_on - SHEETS_EPOCH).days
                 ):
