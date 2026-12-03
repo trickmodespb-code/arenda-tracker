@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Трекер объявлений аренды</title>
+<title>Рабочий стол</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
@@ -25,6 +25,7 @@
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 var(--f-body)}
 .wrap{max-width:960px;margin:0 auto;padding-inline:16px;padding-block:24px 64px;display:flex;flex-direction:column;gap:16px}
+.wrap.kc-wide{max-width:1440px}
 header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
 h1{font-size:24px;line-height:1.2;margin:0;font-weight:700}
 .h-actions{display:flex;gap:8px;flex-wrap:wrap}
@@ -114,13 +115,14 @@ button.ghost.link{font-size:13px;font-family:var(--f-body);font-weight:500;color
 /* договоры */
 .cbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
 .kc-directory{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
-.kc-table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}
+.kc-table{width:100%;min-width:900px;border-collapse:collapse;text-align:left;font-size:13px}
 .kc-table th,.kc-table td{border-bottom:1px solid var(--line);padding:9px 10px;vertical-align:top}
 .kc-table th{background:var(--sunk);font-weight:600;white-space:nowrap}
 .kc-table td{white-space:pre-line;overflow-wrap:anywhere}
 .kc-table tbody tr:last-child td{border-bottom:0}
 .kc-table td:nth-child(2){min-width:145px}
 .kc-table td:last-child{min-width:180px}
+.kc-table td.kc-ip{min-width:14ch;white-space:nowrap}
 .kc-table button{border:0;padding:0;background:transparent;color:var(--accent);text-align:left;white-space:normal;font-weight:600}
 .kc-table button:hover{text-decoration:underline}
 .kc-tools,.kc-detail{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between}
@@ -209,7 +211,7 @@ legend{padding:0;margin-bottom:8px}
 <div class="wrap" id="app" hidden>
   <header>
     <div>
-      <h1>Объявления аренды</h1>
+      <h1>Рабочий стол</h1>
       <div class="sync" id="sync"><span class="dot off" id="syncDot"></span><span id="syncText">Не подключено</span></div>
     </div>
     <div class="h-actions">
@@ -217,20 +219,26 @@ legend{padding:0;margin-bottom:8px}
       <button type="button" id="copyBtn">Сводка для Telegram</button>
       <button type="button" id="usersBtn" hidden>Сотрудники</button>
       <button type="button" id="logoutBtn" hidden>Выйти</button>
-      <button class="primary" id="addBtn" type="button">+ Новый объект</button>
     </div>
   </header>
 
   <div id="storeNote" class="notice" hidden></div>
   <div id="toast" class="toast" hidden></div>
 
-  <nav class="tabs" aria-label="Разделы">
+  <nav class="tabs" id="mainTabs" aria-label="Разделы">
     <button type="button" data-f="todo" aria-pressed="true">Сегодня <span class="count" id="cTodo">0</span></button>
-    <button type="button" data-f="active" aria-pressed="false">Активные <span class="count" id="cActive">0</span></button>
-    <button type="button" data-f="archive" aria-pressed="false">Архив <span class="count" id="cArchive">0</span></button>
+    <button type="button" data-f="listings" aria-pressed="false">Объявления <span class="count" id="cListings" hidden></span></button>
     <button type="button" data-f="contracts" aria-pressed="false">КЦ <span class="count" id="cContr" hidden></span></button>
     <button type="button" data-f="recon" aria-pressed="false">Сверка актов</button>
   </nav>
+  <div class="cbar" id="listingsBar" hidden>
+    <div class="chips" id="listingChips" role="group" aria-label="Фильтр объявлений">
+      <button type="button" data-lf="active" aria-pressed="true">Активные <span class="count" id="cActive">0</span></button>
+      <button type="button" data-lf="due" aria-pressed="false">На сегодня <span class="count" id="cListingDue">0</span></button>
+      <button type="button" data-lf="archive" aria-pressed="false">Архив <span class="count" id="cArchive">0</span></button>
+    </div>
+    <button class="primary" id="addBtn" type="button">+ Новый объект</button>
+  </div>
   <div class="toolbar">
     <span id="tabHint">Задачи, которые нужно сделать сегодня или уже просрочены.</span>
     <input id="search" type="search" placeholder="Поиск по адресу или сотруднику" aria-label="Поиск">
@@ -239,6 +247,7 @@ legend{padding:0;margin-bottom:8px}
     <div class="h-actions">
       <button type="button" id="kcRefresh">Проверить обновления</button>
       <button type="button" id="kcOutside">Договоры вне справочника</button>
+      <button type="button" id="kcAttention">Требуют внимания <span class="count" id="cAttention">0</span></button>
     </div>
     <p class="help"><span id="kcStatus" role="status"></span> <a href="https://docs.google.com/spreadsheets/d/1DfGN1auaSAKa-nRyc-borG93r7_UxMKhLXkRgFuWKiU/edit?gid=0#gid=0" target="_blank" rel="noreferrer">Таблица-источник</a></p>
   </div>
@@ -828,22 +837,32 @@ legend{padding:0;margin-bottom:8px}
   const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const dis = () => busy || !cfg ? 'disabled' : '';
   const HINTS = {
-    todo: 'Задачи, которые нужно сделать сегодня или уже просрочены.',
-    active: 'Все объявления в работе, сначала самые срочные.',
-    archive: 'Завершённые объявления: сданные и снятые с публикации.',
+    todo: 'Задачи по договорам на сегодня и просроченные.',
     contracts: 'Выберите копицентр, чтобы открыть договоры и контакты арендодателя.',
     recon: '',
   };
-  let filter = 'todo', q = '', cFilter = 'all';
+  const LISTING_HINTS = {
+    active: 'Все объявления в работе, сначала самые срочные.',
+    due: 'Объявления, которые пора обновить или по которым пора снизить ставку.',
+    archive: 'Завершённые объявления: сданные и снятые с публикации.',
+  };
+  let filter = 'todo', listingFilter = 'active', q = '', cFilter = 'all';
   let kcDirectory = null, kcSelected = '', kcLoading = null, kcError = '', kcCheckedAt = 0;
   const KC_OUTSIDE = 'outside';
+  const KC_ATTENTION = 'attention';
   const KC_POLL_MS = 60_000;
   const LEGACY_CENTER_NUMBERS = new Map([['петроградская', '104'], ['выборгская', '151']]);
-  try { const f = localStorage.getItem(TAB_KEY); if (['todo', 'active', 'archive', 'contracts', 'recon'].includes(f)) filter = f; } catch (e) {}
+  try {
+    const saved = localStorage.getItem(TAB_KEY);
+    if (Object.hasOwn(LISTING_HINTS, saved)) { filter = 'listings'; listingFilter = saved; }
+    else if (Object.hasOwn(HINTS, saved)) filter = saved;
+  } catch (e) {}
+  function rememberTab() {
+    try { localStorage.setItem(TAB_KEY, filter === 'listings' ? listingFilter : filter); } catch (e) {}
+  }
 
   // фильтры договоров копицентра
   const C_FILTERS = [
-    ['attention', 'Требуют внимания', s => s.task || s.check || s.stale],
     ['soon', 'Истекают за 60 дней', s => s.state === 'soon' || s.state === 'expired'],
     ['check', 'Проверить', s => s.check || s.stale],
     ['auto', 'Автопролонгация', s => s.state === 'auto'],
@@ -851,6 +870,7 @@ legend{padding:0;margin-bottom:8px}
     ['all', 'Все действующие', s => s.state !== 'archived'],
     ['archived', 'Архив', s => s.state === 'archived'],
   ];
+  const needsContractAttention = ({ s }) => s.state !== 'archived' && (s.task || s.check || s.stale);
   const isSub = x => x.kind === 'sublease';
   const partyLabel = x => isSub(x) ? 'Субарендатор' : 'Арендодатель';
   const cMatch = x => !q || [x.kc, x.landlord, x.ip, x.number, x.inn, x.contacts, x.kind === 'sublease' ? 'субаренда субарендатор' : ''].join(' ').toLowerCase().includes(q);
@@ -915,7 +935,7 @@ legend{padding:0;margin-bottom:8px}
       kcError = '';
       if (file.sha !== kcDirectory?.sha || !kcDirectory) {
         kcDirectory = indexDirectory({ ...JSON.parse(b64d(file.content)), sha: file.sha });
-        if (kcSelected && kcSelected !== KC_OUTSIDE && !kcDirectory.byCode.has(kcSelected)) kcSelected = '';
+        if (/^\d+$/.test(kcSelected) && !kcDirectory.byCode.has(kcSelected)) kcSelected = '';
         if (filter === 'contracts') render();
       }
     } catch (err) {
@@ -932,59 +952,73 @@ legend{padding:0;margin-bottom:8px}
     if ($('#cDlg').open) refreshLandlordFiles();
     const all = items.map(o => ({ o, c: calc(o) }));
     const active = all.filter(r => r.o.status === 'active');
-    const todo = active.filter(r => needsAction(r.o, r.c));
+    const due = active.filter(r => needsAction(r.o, r.c));
     const archive = all.filter(r => r.o.status === 'archived');
     const cs = contracts.map(x => ({ x, s: cCalc(x) }));
     const cTasks = cs.filter(r => r.s.task).sort((a, b) => a.s.days - b.s.days);
-    const todoCount = todo.length + cTasks.length;
-    $('#cTodo').textContent = todoCount; $('#cTodo').classList.toggle('hot', todoCount > 0);
+    $('#cTodo').textContent = cTasks.length; $('#cTodo').classList.toggle('hot', cTasks.length > 0);
     $('#cActive').textContent = active.length; $('#cArchive').textContent = archive.length;
+    $('#cListings').textContent = $('#cListingDue').textContent = due.length;
+    $('#cListings').hidden = !due.length; $('#cListings').classList.toggle('hot', due.length > 0);
     $('#cContr').textContent = kcDirectory?.byCode.size ?? '';
     $('#cContr').hidden = !kcDirectory;
-    document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.f === filter)));
-    $('#tabHint').textContent = filter === 'contracts' && kcSelected ? 'Договоры, сроки и контакты.' : HINTS[filter];
-    $('#addBtn').disabled = busy || !cfg;
+    const isListings = filter === 'listings';
     const isKc = filter === 'contracts';
-    $('#search').classList.toggle('kc-search', isKc);
-    $('#search').placeholder = isKc ? (kcSelected ? 'Поиск по арендодателю, ИНН или договору' : 'Поиск по названию, номеру или адресу КЦ') : 'Поиск по адресу или сотруднику';
+    const showDirectory = isKc && !kcSelected;
+    document.querySelectorAll('#mainTabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.f === filter)));
+    document.querySelectorAll('#listingChips button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lf === listingFilter)));
+    $('#tabHint').textContent = isListings ? LISTING_HINTS[listingFilter] : isKc && kcSelected ? 'Договоры, сроки и контакты.' : HINTS[filter];
+    $('#listingsBar').hidden = !isListings;
+    $('#addBtn').disabled = busy || !cfg;
+    $('#app').classList.toggle('kc-wide', showDirectory);
+    $('#search').classList.toggle('kc-search', isKc || filter === 'todo');
+    $('#search').placeholder = isListings ? 'Поиск по адресу или сотруднику' : showDirectory ? 'Поиск по названию, номеру или адресу КЦ' : 'Поиск по КЦ, арендодателю или договору';
 
     // сверка актов не зависит от списка объектов: показываем её вместо списка
     const rc = filter === 'recon';
     $('#recon').hidden = !rc; $('#list').hidden = rc; document.querySelector('.toolbar').hidden = rc;
-    $('#kcTools').hidden = !isKc || !!kcSelected;
-    $('#kcDetail').hidden = $('#cBar').hidden = !isKc || !kcSelected;
+    $('#kcTools').hidden = !showDirectory;
+    $('#kcDetail').hidden = !isKc || !kcSelected;
+    $('#cBar').hidden = $('#kcDetail').hidden || kcSelected === KC_ATTENTION;
     if (rc) { if (window.Sverka) window.Sverka.mount($('#recon')); else $('#recon').innerHTML = '<div class="notice bad">Не загрузился файл sverka.js. Обновите страницу.</div>'; return; }
 
     const list = $('#list');
     if (!cfg) { list.innerHTML = ''; return; }
     if (isKc) return renderKc(list, cs);
-    let rows = filter === 'todo' ? todo : filter === 'active' ? active : archive;
+    if (filter === 'todo') {
+      const tasks = cTasks.filter(r => cMatch(r.x));
+      list.innerHTML = tasks.length ? tasks.map(r => contractTask(r.x, r.s)).join('')
+        : `<div class="empty">${q ? 'Договоры не найдены.' : 'На сегодня задач по договорам нет.'}</div>`;
+      return;
+    }
+    let rows = { active, due, archive }[listingFilter];
     if (q) rows = rows.filter(r => (r.o.title + ' ' + r.o.resp).toLowerCase().includes(q));
-    if (filter === 'archive') rows.sort((a, b) => (b.o.closedAt || '').localeCompare(a.o.closedAt || ''));
+    if (listingFilter === 'archive') rows.sort((a, b) => (b.o.closedAt || '').localeCompare(a.o.closedAt || ''));
     else rows.sort((a, b) => urgency(a.o, a.c) - urgency(b.o, b.c));
 
-    // во вкладке «Сегодня» сначала договоры, которые пора продлевать
-    const cHtml = filter === 'todo' ? cTasks.filter(r => cMatch(r.x)).map(r => contractTask(r.x, r.s)).join('') : '';
     const warn = skipped ? `<div class="notice">Пропущено повреждённых записей: ${skipped}. Они остаются в файле, но не показываются, пока в них нет корректной даты размещения.</div>` : '';
-    if (!items.length && !cHtml) { list.innerHTML = warn + `<div class="empty">${filter === 'todo' && contracts.length ? 'На сегодня всё сделано.' : 'Объектов пока нет. Нажмите «+ Новый объект», укажите дату размещения и ставку. Даты обновления и снижения трекер посчитает сам.'}</div>`; return; }
-    if (!rows.length && !cHtml) {
-      const msg = q ? 'Ничего не найдено.' : filter === 'todo' ? 'На сегодня всё сделано. Ближайшие задачи есть во вкладках «Активные» и «КЦ».' : filter === 'archive' ? 'В архиве пока пусто. Объявление попадает сюда после кнопки «Завершить».' : 'Активных объявлений нет.';
+    if (!rows.length) {
+      const empty = { active: 'Активных объявлений нет.', due: 'На сегодня задач по объявлениям нет.', archive: 'В архиве объявлений пока пусто.' };
+      const msg = q ? 'Объявления не найдены.' : listingFilter === 'active' && !items.length ? 'Объявлений пока нет. Нажмите «+ Новый объект», чтобы добавить первое.' : empty[listingFilter];
       list.innerHTML = warn + `<div class="empty">${msg}</div>`; return;
     }
-    list.innerHTML = warn + cHtml + rows.map(({ o, c }) => o.status === 'archived' ? archRow(o, c) : row(o, c)).join('');
+    list.innerHTML = warn + rows.map(({ o, c }) => o.status === 'archived' ? archRow(o, c) : row(o, c)).join('');
   }
 
   // --- договоры: отрисовка ---
   function renderKc(list, cs) {
     if (kcSelected) {
       const center = kcDirectory?.byCode.get(kcSelected);
-      $('#kcTitle').textContent = center?.name || 'Договоры вне справочника';
+      const attention = kcSelected === KC_ATTENTION;
+      $('#kcTitle').textContent = attention ? 'Требуют внимания' : center?.name || 'Договоры вне справочника';
       $('#kcAddress').textContent = center ? [`КЦ № ${center.code}`, center.address].filter(Boolean).join(' · ') : '';
-      const scoped = cs.filter(({ x }) => (centerForContract(x)?.code || KC_OUTSIDE) === kcSelected);
-      return renderContracts(list, scoped, center);
+      const scoped = attention ? cs.filter(needsContractAttention)
+        : cs.filter(({ x }) => (centerForContract(x)?.code || KC_OUTSIDE) === kcSelected);
+      return renderContracts(list, scoped, center, attention);
     }
     const outside = cs.filter(({ x }) => !centerForContract(x)).length;
     $('#kcOutside').textContent = `Договоры вне справочника${outside ? ` (${outside})` : ''}`;
+    $('#cAttention').textContent = cs.filter(needsContractAttention).length;
     if (!kcDirectory) {
       list.innerHTML = `<div class="empty">${kcError ? 'Список копицентров недоступен.' : 'Загружаю список копицентров…'}</div>`;
       return;
@@ -994,23 +1028,29 @@ legend{padding:0;margin-bottom:8px}
     if (!rows.length) { list.innerHTML = '<div class="empty">Копицентры не найдены.</div>'; return; }
     const scrollLeft = list.querySelector('.kc-directory')?.scrollLeft || 0;
     const nameColumn = kcDirectory.headers.findIndex(header => header.toLowerCase() === 'кц');
+    const ipColumn = kcDirectory.headers.findIndex(header => header.toLowerCase() === 'ип');
     list.innerHTML = `<div class="kc-directory" tabindex="0" aria-label="Список копицентров"><table class="kc-table">
       <thead><tr>${kcDirectory.headers.map(header => `<th scope="col">${esc(header)}</th>`).join('')}</tr></thead>
-      <tbody>${rows.map(row => `<tr>${row.values.map((value, i) => `<td>${i === nameColumn && row.code
+      <tbody>${rows.map(row => `<tr>${row.values.map((value, i) => `<td${i === ipColumn ? ' class="kc-ip"' : ''}>${i === nameColumn && row.code
         ? `<button type="button" data-kc-code="${esc(row.code)}">${esc(value)}</button>` : esc(value)}</td>`).join('')}</tr>`).join('')}</tbody>
     </table></div>`;
     list.firstElementChild.scrollLeft = scrollLeft;
   }
   const cPill = s => `<span class="pill ${s.cls}">${esc(s.label)}</span>`;
-  function renderContracts(list, cs, center) {
-    $('#cChips').innerHTML = C_FILTERS.map(([key, label, fn]) =>
-      `<button type="button" data-cf="${key}" aria-pressed="${cFilter === key}">${label} <span class="count">${cs.filter(r => fn(r.s, r.x)).length}</span></button>`).join('');
-    $('#cAdd').disabled = busy || !cfg;
-    const fn = (C_FILTERS.find(f => f[0] === cFilter) || C_FILTERS[0])[2];
-    const rows = cs.filter(r => fn(r.s, r.x) && cMatch(r.x));
+  function renderContracts(list, cs, center, attention) {
+    let rows = cs.filter(r => cMatch(r.x));
+    if (!attention) {
+      $('#cChips').innerHTML = C_FILTERS.map(([key, label, fn]) =>
+        `<button type="button" data-cf="${key}" aria-pressed="${cFilter === key}">${label} <span class="count">${cs.filter(r => fn(r.s, r.x)).length}</span></button>`).join('');
+      $('#cAdd').disabled = busy || !cfg;
+      const fn = C_FILTERS.find(f => f[0] === cFilter)[2];
+      rows = rows.filter(r => fn(r.s, r.x));
+    }
     const warn = cSkipped ? `<div class="notice">Пропущено повреждённых записей о договорах: ${cSkipped}. Они остаются в файле.</div>` : '';
     if (!rows.length) {
-      const empty = q ? 'Договоры не найдены.' : cFilter === 'archived' ? 'В архиве этого раздела пока нет договоров.' : cFilter === 'all' ? 'Действующих договоров пока нет. Нажмите «+ Договор», чтобы добавить новый.' : 'В этом разделе пусто.';
+      const empty = q ? 'Договоры не найдены.' : attention ? 'Сейчас нет договоров, требующих внимания.'
+        : cFilter === 'archived' ? 'В архиве этого раздела пока нет договоров.'
+        : cFilter === 'all' ? 'Действующих договоров пока нет. Нажмите «+ Договор», чтобы добавить новый.' : 'В этом разделе пусто.';
       list.innerHTML = warn + `<div class="empty">${empty}</div>`;
       return;
     }
@@ -1226,13 +1266,18 @@ legend{padding:0;margin-bottom:8px}
     b.disabled = true;
     try { await act(id, a); } catch (err) { b.disabled = false; }
   });
-  document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#mainTabs button').forEach(b => b.addEventListener('click', () => {
     const next = b.dataset.f;
     if (filter !== next || next === 'contracts') q = $('#search').value = '';
     filter = next;
     if (filter === 'contracts') { kcSelected = ''; syncKc(); }
-    try { localStorage.setItem(TAB_KEY, filter); } catch (e) {} render();
+    rememberTab(); render();
   }));
+  $('#listingChips').addEventListener('click', e => {
+    const b = e.target.closest('[data-lf]'); if (!b) return;
+    listingFilter = b.dataset.lf;
+    rememberTab(); render();
+  });
   $('#search').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); render(); });
 
   // --- договоры: действия ---
@@ -1268,10 +1313,12 @@ legend{padding:0;margin-bottom:8px}
     render();
     if (code) $('#kcTitle').focus();
     else if (previous === KC_OUTSIDE) $('#kcOutside').focus();
+    else if (previous === KC_ATTENTION) $('#kcAttention').focus();
     else (document.querySelector(`[data-kc-code="${previous}"]`) || $('#search')).focus();
   }
   $('#kcRefresh').addEventListener('click', () => syncKc(true));
   $('#kcOutside').addEventListener('click', () => openKc(KC_OUTSIDE));
+  $('#kcAttention').addEventListener('click', () => openKc(KC_ATTENTION));
   $('#kcBack').addEventListener('click', () => openKc(''));
   $('#list').addEventListener('click', async e => {
     const center = e.target.closest('button[data-kc-code]');
