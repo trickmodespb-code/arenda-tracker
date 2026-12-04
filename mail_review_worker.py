@@ -64,6 +64,8 @@ def report(args, action, body):
         if args.local_pilot:
             if args.token_file:
                 command.extend(('--token-file', str(args.token_file)))
+            if args.expanded_details:
+                command.append('--expanded-details')
         else:
             command.extend(('--config', str(args.config), '--state', str(args.state), '--summary', '--ai'))
             if args.register:
@@ -89,14 +91,15 @@ def main():
     parser.add_argument('--register', type=Path, help='Снимок задач и оплат для тестовой сверки')
     parser.add_argument('--state', type=Path, help='SQLite почтового агента')
     parser.add_argument('--local-pilot', action='store_true', help='Локальное распознавание и ссылки-кандидаты из BI')
+    parser.add_argument('--expanded-details', action='store_true', help='Сумма к оплате, контрагент и наименование из счёта в Excel')
     parser.add_argument('--token-file', type=Path, help='Токен OAuth, защищённый учётной записью Windows')
     parser.add_argument('--contracts-path', default='contracts.json', help='Путь к справочнику договоров в arenda-data')
     parser.add_argument('--contracts-branch', default='main', help='Ветка справочника договоров в arenda-data')
     args = parser.parse_args()
     if not args.local_pilot and (args.config is None or args.state is None):
         parser.error('Для основного режима укажите --config и --state.')
-    if not args.local_pilot and args.token_file:
-        parser.error('--token-file предназначен для локального пилота.')
+    if not args.local_pilot and (args.token_file or args.expanded_details):
+        parser.error('--token-file и --expanded-details предназначены для локального пилота.')
     for key in ('github', 'agent_dir', 'config', 'register', 'state', 'token_file'):
         path = getattr(args, key)
         if path:

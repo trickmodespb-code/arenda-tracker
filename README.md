@@ -29,7 +29,7 @@
 Рабочий стол передаёт зашифрованные запросы и отчёты в папке `mail-review-requests` закрытого репозитория `arenda-data`. Фоновый обработчик использует Git Credential Manager и ключ очереди рабочего стола. Для тестового запуска в Windows нужны локальный почтовый агент, его зависимости для OCR и Excel и доступ к BI. Токен OAuth с правом `mail:imap_ro` хранится в файле, зашифрованном под учётной записью Windows, которая запускает обработчик.
 
 ```powershell
-& $workerPython mail_review_worker.py --local-pilot --github $queueSettings --agent-dir $mailAgentDir --token-file $imapTokenFile
+& $workerPython mail_review_worker.py --local-pilot --expanded-details --github $queueSettings --agent-dir $mailAgentDir --token-file $imapTokenFile
 ```
 
 Если справочник хранится вне корня или в другой ветке, задайте `--contracts-path` и `--contracts-branch` в соответствии с рабочим столом. После проверки почтового доступа и контрольного отчёта установите `enabled: true` в `mail-review-config.json` и опубликуйте настройку. Пока значение `false`, кнопка открывает окно со статусом подключения, а запуск проверки недоступен.
