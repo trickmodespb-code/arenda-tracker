@@ -1,4 +1,3 @@
-const queue = 'payments-requests';
 const encode = new TextEncoder();
 const decode = new TextDecoder();
 
@@ -37,10 +36,11 @@ async function timedFetch(url, options) {
   }
 }
 
-export async function connect() {
+export async function connect({ mailReview = false } = {}) {
   const session = currentSession();
+  const queue = mailReview ? 'mail-review-requests' : 'payments-requests';
   const settings = await timedFetch('payments-github-config.json', {cache: 'no-store', redirect: 'error'});
-  if (!settings.ok) throw new Error('Подключение проверки оплат ещё не настроено.');
+  if (!settings.ok) throw new Error('Подключение обработчика ещё не настроено.');
   const config = await settings.json();
   if (config.repo.toLowerCase() !== `${session.owner}/${session.repo}`.toLowerCase()) {
     throw new Error('Эта учётная запись подключена к другому репозиторию рабочего стола.');
@@ -61,7 +61,7 @@ export async function connect() {
   }
   const repo = await api('');
   if (!repo.ok || (await repo.json()).private !== true) {
-    throw new Error('Для проверки оплат нужен доступ к закрытому репозиторию рабочего стола.');
+    throw new Error('Для проверки нужен доступ к закрытому репозиторию рабочего стола.');
   }
 
   const pair = await crypto.subtle.generateKey({name: 'ECDH', namedCurve: 'P-256'}, false, ['deriveBits']);
@@ -90,7 +90,7 @@ export async function connect() {
     );
     const envelope = {publicKey, iv: toBase64(iv), ciphertext: toBase64(new Uint8Array(encrypted))};
     const packed = JSON.stringify({
-      message: 'Queue encrypted payment request', branch: config.branch,
+      message: mailReview ? 'Queue encrypted rent mail review' : 'Queue encrypted payment request', branch: config.branch,
       content: toBase64(encode.encode(JSON.stringify(envelope))),
     });
     let response;
@@ -109,7 +109,7 @@ export async function connect() {
       if ((await api(path + ref)).ok) break;
       await delay(300 * (attempt + 1));
     }
-    const waiting = action === 'save'
+    const waiting = mailReview ? 'Запрос отправлен. Проверяю письма и собираю отчёт…' : action === 'save'
       ? 'Запрос на запись отправлен. Жду подтверждения Google Таблиц…'
       : 'Запрос отправлен. Жду результата сверки из 1С…';
     reportStatus(waiting);
@@ -141,6 +141,7 @@ export async function connect() {
       if (data.error) throw new Error(data.error);
       return data;
     }
+    if (mailReview) throw new Error('Обработчик почты не ответил. Попробуйте меньший период или сообщите администратору.');
     throw new Error(action === 'save'
       ? 'Ответ задержался. Проверьте значения в таблице перед повторной записью.'
       : 'Сервис рабочего компьютера не ответил. Проверьте, что компьютер включён, и повторите проверку.');

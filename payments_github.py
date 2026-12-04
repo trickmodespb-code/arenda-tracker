@@ -48,7 +48,8 @@ def github_token():
 
 
 class GitHubQueue:
-    def __init__(self):
+    def __init__(self, queue=QUEUE):
+        self.queue = queue
         self.session = requests.Session()
         self.session.headers.update({
             "Authorization": f"Bearer {github_token()}",
@@ -78,10 +79,10 @@ class GitHubQueue:
             })
 
     def entries(self):
-        return self.request("GET", f"/contents/{QUEUE}", params={"ref": BRANCH}, missing=True) or []
+        return self.request("GET", f"/contents/{self.queue}", params={"ref": BRANCH}, missing=True) or []
 
     def read(self, filename):
-        item = self.request("GET", f"/contents/{QUEUE}/{filename}", params={"ref": BRANCH}, missing=True)
+        item = self.request("GET", f"/contents/{self.queue}/{filename}", params={"ref": BRANCH}, missing=True)
         if item is None or item["size"] > 160_000:
             return None
         try:
@@ -90,14 +91,14 @@ class GitHubQueue:
             return None
 
     def write(self, filename, sha, envelope):
-        result = self.request("PUT", f"/contents/{QUEUE}/{filename}", json={
+        result = self.request("PUT", f"/contents/{self.queue}/{filename}", json={
             "sha": sha, "branch": BRANCH, "message": "Return encrypted payment status",
             "content": encoded(json.dumps(envelope).encode()),
         })
         return result["content"]["sha"]
 
     def delete(self, filename, sha):
-        self.request("DELETE", f"/contents/{QUEUE}/{filename}", json={
+        self.request("DELETE", f"/contents/{self.queue}/{filename}", json={
             "sha": sha, "branch": BRANCH, "message": "Expire processed payment request",
         })
 
@@ -118,7 +119,7 @@ def encrypted_response(cipher, request_id, data, now):
     return {"result": True, "at": now, "iv": encoded(iv), "ciphertext": encoded(ciphertext)}
 
 
-def process_envelope(private_key, request_id, envelope, execute, payment_error, now):
+def process_envelope(private_key, request_id, envelope, execute, payment_error, now, failure_message=None):
     if not isinstance(envelope, dict) or envelope.get("result"):
         return None
     try:
@@ -148,14 +149,14 @@ def process_envelope(private_key, request_id, envelope, execute, payment_error, 
     except payment_error as exc:
         result = {"error": str(exc)}
     except (KeyError, TypeError, ValueError):
-        result = {"error": "Проверьте период или выбранные оплаты."}
+        result = {"error": "Проверьте период или выбранные оплаты." if not failure_message else failure_message}
     except Exception as exc:
         print(f"Сбой сверки через GitHub: {type(exc).__name__}", flush=True)
-        result = {"error": "Проверьте связь с 1С и Google Таблицами перед повтором."}
+        result = {"error": failure_message or "Проверьте связь с 1С и Google Таблицами перед повтором."}
     return encrypted_response(cipher, request_id, result, int(time.time()))
 
 
-def serve_queue(settings_path, execute, payment_error):
+def serve_queue(settings_path, execute, payment_error, *, queue=QUEUE, failure_message=None):
     try:
         config = json.loads(settings_path.read_text(encoding="utf-8"))
         private_key = serialization.load_pem_private_key(config["privateKey"].encode(), password=None)
@@ -168,7 +169,7 @@ def serve_queue(settings_path, execute, payment_error):
     while True:
         try:
             if github is None:
-                github = GitHubQueue()
+                github = GitHubQueue(queue)
                 print("Очередь проверок GitHub подключена.", flush=True)
             for entry in sorted(github.entries(), key=lambda item: item["name"]):
                 filename = entry["name"]
@@ -194,7 +195,8 @@ def serve_queue(settings_path, execute, payment_error):
                     completed[request_id] = entry["sha"]
                     continue
                 sha, envelope = item
-                response = process_envelope(private_key, request_id, envelope, execute, payment_error, int(time.time()))
+                response = process_envelope(private_key, request_id, envelope, execute, payment_error,
+                                            int(time.time()), failure_message)
                 if response:
                     pending[request_id] = (sha, response)
                     completed[request_id] = github.write(filename, sha, response)

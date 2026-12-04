@@ -219,6 +219,7 @@ legend{padding:0;margin-bottom:8px}
     </div>
     <div class="h-actions">
       <button type="button" id="paymentsBtn">Проверить оплату</button>
+      <button type="button" id="mailReviewBtn">Проверить почту</button>
       <button type="button" id="copyBtn">Сводка для Telegram</button>
       <button type="button" id="usersBtn" hidden>Сотрудники</button>
       <button type="button" id="logoutBtn" hidden>Выйти</button>
@@ -276,6 +277,24 @@ legend{padding:0;margin-bottom:8px}
   <form method="dialog"><button type="submit" class="ghost">Закрыть</button></form>
   <iframe id="paymentsFrame" title="Проверка оплаты субаренды"></iframe>
 </dialog>
+
+<dialog id="mailReviewDlg" aria-labelledby="mailReviewTitle">
+  <form class="f" id="mailReviewForm">
+    <h2 id="mailReviewTitle">Проверка почты аренды</h2>
+    <p class="help">Отчёт Excel покажет письма, счета и ссылки на найденные задачи Битрикс24. Тестовый режим.</p>
+    <div class="grid">
+      <label>С даты<input name="start" type="date" required></label>
+      <label>По дату<input name="end" type="date" required></label>
+    </div>
+    <p id="mailReviewStatus" class="help" role="status" aria-live="polite"></p>
+    <div class="f-actions">
+      <button type="button" class="ghost" id="mailReviewClose">Закрыть</button>
+      <button type="button" id="mailReviewDownload" hidden>Скачать Excel</button>
+      <button type="submit" class="primary" id="mailReviewRun" disabled>Сформировать отчёт</button>
+    </div>
+  </form>
+</dialog>
+<script type="module" src="mail-review.js"></script>
 
 <datalist id="staffList"></datalist>
 <datalist id="kcList"></datalist>
