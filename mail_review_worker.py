@@ -41,7 +41,10 @@ def report(args, action, body):
     if action != 'mail-review':
         raise ReviewError('Доступна только тестовая сверка почты.')
     start, before = period(body)
-    if not os.environ.get('ARENDA_IMAP_PASSWORD') or not os.environ.get('OPENAI_API_KEY'):
+    has_mail_access = os.environ.get('ARENDA_IMAP_OAUTH_TOKEN') or os.environ.get('ARENDA_IMAP_PASSWORD')
+    if args.local_pilot and args.token_file:
+        has_mail_access = args.token_file.is_file()
+    if not has_mail_access or (not args.local_pilot and not os.environ.get('OPENAI_API_KEY')):
         raise ReviewError('Почта или распознавание счетов ещё не подключены.')
     with TemporaryDirectory(prefix='arenda-mail-review-') as tmp:
         path = Path(tmp) / 'review.xlsx'
@@ -54,14 +57,17 @@ def report(args, action, body):
             contracts.write_bytes(base64.b64decode(''.join(entry['content'].split()), validate=True))
         except (KeyError, OSError, ValueError, RuntimeError):
             raise ReviewError('Не удалось получить справочник договоров рабочего стола.') from None
-        command = [
-            sys.executable, '-B', str(args.agent_dir / 'agent.py'),
-            '--config', str(args.config), '--state', str(args.state), '--tracker-contracts', str(contracts),
-            '--imap-since', start.isoformat(), '--imap-before', before.isoformat(),
-            '--report', str(path), '--summary', '--ai',
-        ]
-        if args.register:
-            command.extend(('--register', str(args.register)))
+        script = 'pilot_review.py' if args.local_pilot else 'agent.py'
+        command = [sys.executable, '-B', str(args.agent_dir / script),
+                   '--tracker-contracts', str(contracts), '--imap-since', start.isoformat(),
+                   '--imap-before', before.isoformat(), '--report', str(path)]
+        if args.local_pilot:
+            if args.token_file:
+                command.extend(('--token-file', str(args.token_file)))
+        else:
+            command.extend(('--config', str(args.config), '--state', str(args.state), '--summary', '--ai'))
+            if args.register:
+                command.extend(('--register', str(args.register)))
         try:
             completed = subprocess.run(command, cwd=args.agent_dir, capture_output=True, timeout=780)
         except subprocess.TimeoutExpired:
@@ -79,13 +85,19 @@ def main():
     parser = argparse.ArgumentParser(description='Тестовая сверка почты отдела аренды')
     parser.add_argument('--github', type=Path, required=True, help='Закрытый ключ очереди рабочего стола')
     parser.add_argument('--agent-dir', type=Path, required=True, help='Каталог почтового агента')
-    parser.add_argument('--config', type=Path, required=True, help='Справочник договоров почтового агента')
+    parser.add_argument('--config', type=Path, help='Справочник договоров почтового агента')
     parser.add_argument('--register', type=Path, help='Снимок задач и оплат для тестовой сверки')
-    parser.add_argument('--state', type=Path, required=True, help='SQLite почтового агента')
+    parser.add_argument('--state', type=Path, help='SQLite почтового агента')
+    parser.add_argument('--local-pilot', action='store_true', help='Локальное распознавание и ссылки-кандидаты из BI')
+    parser.add_argument('--token-file', type=Path, help='Токен OAuth, защищённый учётной записью Windows')
     parser.add_argument('--contracts-path', default='contracts.json', help='Путь к справочнику договоров в arenda-data')
     parser.add_argument('--contracts-branch', default='main', help='Ветка справочника договоров в arenda-data')
     args = parser.parse_args()
-    for key in ('github', 'agent_dir', 'config', 'register', 'state'):
+    if not args.local_pilot and (args.config is None or args.state is None):
+        parser.error('Для основного режима укажите --config и --state.')
+    if not args.local_pilot and args.token_file:
+        parser.error('--token-file предназначен для локального пилота.')
+    for key in ('github', 'agent_dir', 'config', 'register', 'state', 'token_file'):
         path = getattr(args, key)
         if path:
             setattr(args, key, path.resolve())
