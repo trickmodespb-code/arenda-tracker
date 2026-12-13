@@ -321,7 +321,7 @@ legend{padding:0;margin-bottom:8px}
       <label data-card-group="main">Дата окончания<input id="k_end" type="date"></label>
       <label class="check" data-card-group="main"><input id="k_auto" type="checkbox"> Автопролонгация</label>
       <label class="wide" data-card-group="contacts">Контактные лица и телефоны<textarea id="k_contacts" placeholder="Ольга +7 911 000-00-00 — договоры"></textarea></label>
-      <label class="wide" data-card-group="contacts">Почта<input id="k_email" autocomplete="off" placeholder="arenda@example.ru"></label>
+      <label class="wide" data-card-group="contacts">Почта<textarea id="k_email" rows="2" autocomplete="off" placeholder="arenda@example.ru, office@example.ru"></textarea></label>
       <label class="wide" data-card-group="contacts">Аварийные службы, УК, ТСЖ<textarea id="k_emergency"></textarea></label>
       <label data-card-group="contacts">Акты / закрывающие<input id="k_acts" autocomplete="off" placeholder="ЭДО / на почту / не делаем"></label>
       <label class="wide" data-card-group="main">Комментарий<textarea id="k_note"></textarea></label>
@@ -626,6 +626,12 @@ legend{padding:0;margin-bottom:8px}
     if (days <= C_WARN) return { ...base, days, state: 'soon', label: `Осталось ${dn(days)}`, cls: days <= 14 ? 'late' : days <= 30 ? 'due' : 'ok', task: !snoozed };
     return { ...base, days, state: 'ok', label: `до ${fmtFull(x.end)}`, cls: 'ok', check: x.review };
   }
+  function formatContractEmails(text) {
+    return text.trim()
+      .replace(/\s*[,;\r\n][\s,;]*(?=[\w.+-]+@)/g, ', ')
+      .replace(/([\w.+-]+@[\w-]+(?:\.[\w-]+)+)[ \t]+(?=[\w.+-]+@)/g, '$1, ');
+  }
+
   // телефоны и почта в тексте контактов — кликабельные
   function linkify(text) {
     return esc(text)
@@ -1135,7 +1141,7 @@ legend{padding:0;margin-bottom:8px}
         <span class="r-sub">${x.number ? esc(x.number) : 'без номера'}${x.inn ? ' · ИНН ' + esc(x.inn) : ''}${x.start ? ' · с ' + fmtFull(x.start) : ''}${x.end ? ' · до ' + fmtFull(x.end) : ''}</span>
         <div>${cPill(s)} ${flags}</div>
       </div>
-      <div class="ct-contacts">${x.contacts ? linkify(x.contacts) : '<span class="muted">контакты не указаны</span>'}${x.email ? '<br>' + linkify(x.email) : ''}</div>
+      <div class="ct-contacts">${x.contacts ? linkify(x.contacts) : '<span class="muted">контакты не указаны</span>'}${x.email ? '<br>' + linkify(formatContractEmails(x.email)) : ''}</div>
       <form class="ct-comment" data-cnote="${id}">
         <label for="comment-${id}">Комментарий</label>
         <textarea id="comment-${id}" name="comment" maxlength="1000" placeholder="Договорённости, документы, результат разговора…" ${d} ${s.state === 'archived' ? 'readonly' : ''}>${esc(x.note)}</textarea>
@@ -1163,7 +1169,7 @@ legend{padding:0;margin-bottom:8px}
       <div class="r-main">
         <h2 class="r-title">${isSub(x) ? 'Субаренда' : 'Договор'}: ${esc(x.kc)}</h2>
         <div class="r-sub">${partyLabel(x)}: <b>${esc(x.landlord || 'не указан')}</b>${x.number ? ' · ' + esc(x.number) : ''}${x.ip ? ' · наше ИП ' + esc(x.ip) : ''}</div>
-        <div class="ct-contacts">${x.contacts ? linkify(x.contacts) : '<span class="muted">контакты не указаны</span>'}${x.email ? '<br>' + linkify(x.email) : ''}</div>
+        <div class="ct-contacts">${x.contacts ? linkify(x.contacts) : '<span class="muted">контакты не указаны</span>'}${x.email ? '<br>' + linkify(formatContractEmails(x.email)) : ''}</div>
       </div>
       <div class="tasks"><div class="task contract-task"><span class="dot ${exp || s.days <= 14 ? 'late' : s.days <= 30 ? 'due' : 'ok'}"></span>
         <div><b>${x.snoozeUntil ? 'Связаться по договору' : exp ? 'Договор истёк: продлить или убрать в архив' : `Связаться с ${isSub(x) ? 'субарендатором' : 'арендодателем'} о продлении`}</b>
@@ -1552,7 +1558,8 @@ legend{padding:0;margin-bottom:8px}
   function openContract(x, center = null) {
     cEditId = x ? x.id : null; cNewCenter = center; fillLists();
     $('#cTitle').textContent = x ? 'Карточка арендодателя' : 'Новый договор'; $('#kErr').hidden = true;
-    for (const f of ['kc', 'ip', 'landlord', 'inn', 'number', 'contacts', 'email', 'emergency', 'acts', 'note']) Kf(f).value = x ? x[f] : '';
+    for (const f of ['kc', 'ip', 'landlord', 'inn', 'number', 'contacts', 'emergency', 'acts', 'note']) Kf(f).value = x ? x[f] : '';
+    Kf('email').value = x ? formatContractEmails(x.email) : '';
     if (center) { Kf('kc').value = center.name; if (center.ip) Kf('ip').value = center.ip; }
     Kf('signed').value = x?.signed || ''; Kf('start').value = x?.start || ''; Kf('end').value = x?.end || '';
     Kf('kind').value = x?.kind || 'lease'; $('#k_partyLbl').textContent = partyLabel({ kind: Kf('kind').value });
@@ -1573,7 +1580,7 @@ legend{padding:0;margin-bottom:8px}
     if (!okDate(end)) return err('Укажите дату окончания.');
     const fields = { kind: Kf('kind').value, kc: v('kc'), ip: v('ip'), landlord: v('landlord'), inn: v('inn'), number: v('number'),
       signed: okDate(Kf('signed').value), start: okDate(Kf('start').value), end: indef ? null : end, autoRenew: Kf('auto').checked, indefinite: indef,
-      contacts: v('contacts'), email: v('email'), emergency: v('emergency'), acts: v('acts'), note: v('note') };
+      contacts: v('contacts'), email: formatContractEmails(v('email')), emergency: v('emergency'), acts: v('acts'), note: v('note') };
     const id = cEditId;
     const kcCode = cNewCenter && fields.kc === cNewCenter.name ? cNewCenter.code : centerForContract(fields)?.code;
     $('#kSave').disabled = true;
@@ -1669,7 +1676,7 @@ legend{padding:0;margin-bottom:8px}
       const head = ['КЦ', 'Тип', 'Наше ИП', 'Арендодатель / субарендатор', 'ИНН', '№ договора', 'Дата заключения', 'Дата начала', 'Дата окончания', 'Автопролонгация', 'Бессрочный', 'Состояние', 'Осталось дней', 'Контактные лица и телефоны', 'Почта', 'Аварийные службы, УК', 'Акты', 'Комментарий', 'Данные проверены', 'Срок в старой таблице'];
       const rows = contracts.map(x => ({ x, s: cCalc(x) }))
         .sort((a, b) => (a.x.status === 'archived') - (b.x.status === 'archived') || a.x.kc.localeCompare(b.x.kc, 'ru'))
-        .map(({ x, s }) => [x.kc, isSub(x) ? 'Внешняя субаренда' : 'Аренда', x.ip, x.landlord, x.inn, x.number, d(x.signed), d(x.start), d(x.end), x.autoRenew ? 'да' : '', x.indefinite ? 'да' : '', s.label, s.days ?? '', x.contacts, x.email, x.emergency, x.acts, x.note, d(x.checkedAt), x.endText]);
+        .map(({ x, s }) => [x.kc, isSub(x) ? 'Внешняя субаренда' : 'Аренда', x.ip, x.landlord, x.inn, x.number, d(x.signed), d(x.start), d(x.end), x.autoRenew ? 'да' : '', x.indefinite ? 'да' : '', s.label, s.days ?? '', x.contacts, formatContractEmails(x.email), x.emergency, x.acts, x.note, d(x.checkedAt), x.endText]);
       // «/» в формате Excel показывает как разделитель даты системы: в русском Excel это точка (01.10.2026)
       const ws = X.utils.aoa_to_sheet([head, ...rows], { cellDates: true, dateNF: 'dd/mm/yyyy' });
       ws['!cols'] = [28, 16, 14, 32, 14, 18, 12, 12, 12, 10, 10, 26, 8, 48, 28, 36, 18, 30, 12, 26].map(w => ({ wch: w }));
