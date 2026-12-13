@@ -46,7 +46,7 @@ function signature(code) {
 }
 
 const taskLink = id => `<a href="https://crm.oqprint.ru/workgroups/group/18/tasks/task/view/${Number(id)}/" target="_blank" rel="noopener noreferrer">Задача №${Number(id)} ↗</a>`;
-function taskInfo(t) {
+function taskInfo(t,group) {
   const state=({2:'Ждёт выполнения',3:'В работе',4:'На контроле',5:'Закрыта',6:'Отложена',7:'Отклонена'})[t.status] || 'Статус '+t.status;
   const link=taskLink(t.id);
   const line=(p,label)=>`<div class="rent-order"><span>${label} №${esc(p.number)} от ${date(p.day)}</span><b>${money(p.amount)}</b>${link}</div>`;
@@ -56,7 +56,7 @@ function taskInfo(t) {
     ${t.payments.map(p=>line(p,'ПП')).join('')}
     ${t.adjacent.map(p=>line(p,'Другой месяц · ПП')).join('')}
     ${t.drafts.map(p=>line(p,'Не проведено · ПП')).join('')}
-    ${t.reason ? badge(esc(t.reason),'warn') : !t.payments.length ? sub('Проведённое ПП не найдено') : ''}
+    ${t.reason ? badge(esc(t.reason),'warn') : !t.payments.length && group?.open ? badge('Не оплачено · нет проведённого ПП','bad') : ''}
     ${t.mismatch ? badge('В названии задачи '+money(t.expected)+' · сумма отличается','warn') : ''}
   </div>`;
 }
@@ -68,7 +68,8 @@ function article(c,kind,tasks) {
   const expected=cash?0:value;
   const less=!unset && n<expected, more=!unset && n>expected;
   const empty=list.filter(t=>!t.payments.length);
-  const open=!cash && empty.length>0;
+  const open=!cash && value!==0 && empty.length>0;
+  const unpaid=open || (less && n===0);
   const closed=open && empty.some(t=>t.status===5);
   const overdue=open && empty.some(t=>t.overdue);
   const missing=!cash && value!==0 && !list.length;
@@ -76,16 +77,14 @@ function article(c,kind,tasks) {
   const done=!(unset || pending || less || more || mismatch || open);
   const notes=[];
   if (overdue) notes.push('Срок прошёл');
-  if (closed) notes.push('Закрыто без ПП');
-  if (open && !closed && !overdue) notes.push('Задач без ПП · '+empty.length);
   if (missing) notes.push('Нет задачи');
   if (mismatch) notes.push('Сверить сумму или ПП');
-  if (less) notes.push('Не хватает ПП · '+(expected-n));
+  if (less && n) notes.push('Не хватает ПП · '+(expected-n));
   if (more) notes.push('Лишних ПП · '+(n-expected));
   if (list.some(t=>t.kinds.length>1)) notes.push('Аренда и КУ вместе');
   const title=cash?`Наличные · ${mark?planned:0} из ${planned}`:value===0&&!n?'Не требуется':unset?`${n} ПП`:`${n} из ${expected} ПП`;
   const discrepancy=less || more || mismatch || pending || open;
-  return {kind,list,n,mark,title,notes,less,more,open,closed,overdue,missing,mismatch,pending,cash,unset,done,discrepancy,attention:!done};
+  return {kind,list,n,mark,title,notes,less,more,open,unpaid,closed,overdue,missing,mismatch,pending,cash,unset,done,discrepancy,attention:!done};
 }
 
 function cell(c,g,index,manual) {
@@ -95,7 +94,8 @@ function cell(c,g,index,manual) {
   const main=g.list.length?`<button type="button" class="rent-expand" ${args} aria-expanded="${active}" aria-label="${esc(c.name)} · ${names[g.kind]} · ${text}">${text}</button>`:`<b>${text}</b>`;
   const check=g.cash?`<label class="rent-cash"><input type="checkbox" ${args} ${g.mark?'checked':''} aria-label="Наличные ОК · ${esc(c.name)} · ${names[g.kind]}">${g.mark?'ОК':'Отметить ОК'}</label>
     ${g.mark?sub(esc(g.mark.by)+' · '+stamp(g.mark.at)):''}`:'';
-  return `<td class="${g.discrepancy && !manual?'rent-diff':''}">${main}${g.n?sub(money(sum(g.list))):''}${check}
+  const payment=g.unpaid?`<div>${badge(g.n?'Есть неоплаченные задачи':'Не оплачено','bad')}</div>`:'';
+  return `<td class="${g.discrepancy && !manual?'rent-diff':''}">${main}${payment}${g.n?sub(money(sum(g.list))):''}${check}
     ${g.notes.length?sub(g.notes.join('<br>')):''}</td>`;
 }
 
@@ -104,8 +104,9 @@ function outcome(groups,c,index,manual,stale) {
   const checkbox=`<label class="rent-manual"><input type="checkbox" data-index="${index}" ${manual?'checked':''} aria-label="Сверено вручную · ${esc(c.name)}">Сверено вручную</label>`;
   if (manual) return badge('Сверено · ОК','good')+checkbox+sub(esc(manual.by)+' · '+stamp(manual.at));
   const labels=[];
+  if(groups.some(g=>g.unpaid)) labels.push(groups.some(g=>g.n || g.mark)?'Не всё оплачено':'Не оплачено');
+  else if(groups.some(g=>g.less)) labels.push('Не все ПП');
   if(groups.some(g=>g.overdue)) labels.push('Срок прошёл');
-  else if(groups.some(g=>g.less || g.open)) labels.push('Не все ПП');
   if(groups.some(g=>g.more || g.mismatch)) labels.push('Сверить ПП');
   if(groups.some(g=>g.pending)) labels.push('Ждём ОК');
   if(groups.some(g=>g.unset)) labels.push('Нет эталона');
@@ -130,7 +131,7 @@ function render() {
     const visible=groups.filter(g=>kind==='all'||g.kind===kind);
     if(filter==='done' && !checked || filter==='manual' && !manual) return;
     if(!['all','done','manual'].includes(filter)) {
-      if(manual && !['cash','unset'].includes(filter)) return;
+      if(manual && !['cash','unset','unpaid','open','closed','overdue'].includes(filter)) return;
       if(!visible.some(g=>g[filter])) return;
     }
     const label=c.extra?'Из договора':[c.code,c.short].filter(Boolean).join(' · ');
@@ -138,7 +139,7 @@ function render() {
     rows.push(`<tr class="rent-row"><th scope="row">
       <button class="rent-center" type="button" data-index="${index}" title="Настроить эталон">${esc(c.name)} <span aria-hidden="true">✎</span></button>
       ${sub(esc(label))}</th>${groups.map(g=>cell(c,g,index,manual)).join('')}<td>${outcome(groups,c,index,manual,review&&!manual)}${count(tasks)?sub(money(sum(tasks))):''}</td></tr>
-      ${opened?`<tr><td colspan="4" class="rent-breakdown"><strong>${esc(c.name)} · ${names[opened.kind]}</strong>${opened.list.map(taskInfo).join('')}</td></tr>`:''}`);
+      ${opened?`<tr><td colspan="4" class="rent-breakdown"><strong>${esc(c.name)} · ${names[opened.kind]}</strong>${opened.list.map(t=>taskInfo(t,opened)).join('')}</td></tr>`:''}`);
   });
   const metrics=[[money(sum(result.tasks)),'Сумма по ПП'],[count(result.tasks),'Проведено ПП'],
     [done+' из '+result.centers.length,'КЦ сверено'],[unset,'Без полного эталона']];
@@ -158,7 +159,7 @@ function show(data) {
   const {review,issues}=data;
   el('rentReview').innerHTML=review.length+issues.length ? `<details><summary>Вне итога · ${review.length+issues.length} — проверить</summary>
     ${issues.map(i=>`<div class="rent-task">ПП №${esc(i.number)} от ${date(i.day)} · ${esc(i.reason).replace(/задаче №(\d+)/i,(_,id)=>taskLink(id))}</div>`).join('')}
-    ${review.map(taskInfo).join('')}</details>`:'';
+    ${review.map(t=>taskInfo(t)).join('')}</details>`:'';
   message(`${stamp(data.generated)} МСК · Название КЦ открывает эталон, число ПП — платежи и задачи Б24.`);
   render();
   output.hidden=false;

@@ -312,8 +312,8 @@ legend{padding:0;margin-bottom:8px}
         <option value="discrepancy">Расхождения</option><option value="manual">Сверено вручную</option>
         <option value="unset">Без эталона</option><option value="pending">Подтвердить наличные</option>
         <option value="cash">Наличные</option>
-        <option value="overdue">Срок прошёл, ПП нет</option><option value="open">Задачи без ПП</option>
-        <option value="closed">Закрыты без ПП</option><option value="mismatch">Сверить сумму или ПП</option>
+        <option value="unpaid">Не оплачено</option><option value="overdue">Срок прошёл, ПП нет</option>
+        <option value="closed">Не оплачено · задача закрыта</option><option value="mismatch">Сверить сумму или ПП</option>
         <option value="missing">Нет задачи</option><option value="less">Меньше ПП, чем нужно</option>
         <option value="more">Больше ПП, чем нужно</option><option value="done">Сверено</option>
       </select>
@@ -323,9 +323,10 @@ legend{padding:0;margin-bottom:8px}
     <div id="rentList" tabindex="0" role="region" aria-label="Сверка по копицентрам"></div>
   </div>
   <details class="rent-note"><summary>Как считается результат</summary>
+    <p>Если по задаче или ожидаемому безналичному платежу нет проведённого ПП в 1С, ставим «Не оплачено». Закрытие задачи в Б24 и отметка «Сверено вручную» не засчитываются как оплата. Наличные подтверждаются отдельно.</p>
     <p>Красным выделены расхождения с эталоном и платежи, требующие проверки. Если после проверки всё верно, поставьте «Сверено вручную» в колонке «Результат». Отметка действует на обе статьи этого КЦ за выбранный месяц. При изменении данных повторите проверку.</p>
     <p>Число проведённых ПП в 1С за месяц сравнивается с эталоном каждой статьи. Для наличных «ОК» подтверждает все платежи по статье за месяц. Общие ПП отражаются в обеих статьях, в итоговой сумме учитываются один раз. Наличные в сумму ПП не входят.</p>
-    <p>Используется дата ПП, для задач без ПП — дата закрытия или срок открытой задачи по Москве. КЦ и статья взяты из названия задачи Б24. Субаренда исключена. Сверка не проверяет выписку и условия договора. Отсутствие ПП само по себе не подтверждает долг.</p>
+    <p>Используется дата ПП, для задач без ПП — дата закрытия или срок открытой задачи по Москве. КЦ и статья взяты из названия задачи Б24. Субаренда исключена. Сверка не проверяет выписку и условия договора.</p>
   </details>
 </dialog>
 <dialog id="rentEdit" aria-labelledby="rentEditTitle">
@@ -338,7 +339,7 @@ legend{padding:0;margin-bottom:8px}
     <div class="f-actions"><button type="button" id="rentCancel">Отмена</button><button class="primary" id="rentSave">Сохранить эталон</button></div>
   </form>
 </dialog>
-<script type="module" src="rent-control.js?v=3"></script>
+<script type="module" src="rent-control.js?v=4"></script>
 <dialog id="paymentsDlg" aria-label="Проверка оплаты">
   <form method="dialog"><button type="submit" class="ghost">Закрыть</button></form>
   <iframe id="paymentsFrame" title="Проверка оплаты субаренды"></iframe>
