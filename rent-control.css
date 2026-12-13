@@ -44,12 +44,14 @@
 #rentControl .rent-task{background:var(--surface);padding:10px 12px;border:1px solid var(--line);border-radius:8px;margin-top:8px;font-size:14px;overflow-wrap:anywhere}
 #rentControl .rent-order{display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px;margin-top:8px;border-top:1px solid var(--line);padding-top:7px}
 #rentControl .rent-order a{margin-left:auto}
-#rentControl .rent-cash{margin-top:5px;cursor:pointer;width:fit-content;padding:4px 8px;border:1px solid var(--line);border-radius:7px;color:var(--fg)}
-#rentControl .rent-cash:has(:checked){background:var(--ok-soft);color:var(--ok)}
-#rentControl .rent-cash input{margin:0;accent-color:var(--accent);width:16px;height:16px;cursor:pointer}
+#rentList td.rent-diff{background:var(--late-soft);box-shadow:inset 3px 0 var(--late)}
+#rentList td.rent-diff,#rentList .rent-diff .rent-expand,#rentList .rent-diff .rent-sub{color:var(--late)}
+#rentControl :is(.rent-cash,.rent-manual){display:flex;flex-direction:row;gap:7px;align-items:center;margin-top:5px;cursor:pointer;width:fit-content;padding:4px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--fg)}
+#rentControl :is(.rent-cash,.rent-manual):has(:checked){background:var(--ok-soft);color:var(--ok)}
+#rentControl :is(.rent-cash,.rent-manual) input{margin:0;accent-color:var(--accent);width:16px;height:16px;cursor:pointer;flex-shrink:0}
 #rentEdit fieldset{padding:12px 14px;border:1px solid var(--line);border-radius:10px;margin:0 0 10px}
 #rentEdit legend{font-weight:600;padding:0 6px}
-#rentEdit .grid{grid-template-columns:2fr 1fr}
+#rentEdit .grid{grid-template-columns:1.5fr 1fr}
 #rentEdit .rent-sub{margin-top:8px}
 #rentEdit .err{margin:0}
 @media(max-width:760px){

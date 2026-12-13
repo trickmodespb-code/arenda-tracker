@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Рабочий стол</title>
-<link rel="stylesheet" href="rent-control.css?v=2">
+<link rel="stylesheet" href="rent-control.css?v=3">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
@@ -309,6 +309,7 @@ legend{padding:0;margin-bottom:8px}
       <input type="search" id="rentSearch" placeholder="КЦ, контрагент, № задачи" aria-label="Поиск по центрам и задачам">
       <select id="rentFilter" aria-label="Какие центры показать">
         <option value="all">Все КЦ</option><option value="attention">Требуют внимания</option>
+        <option value="discrepancy">Расхождения</option><option value="manual">Сверено вручную</option>
         <option value="unset">Без эталона</option><option value="pending">Подтвердить наличные</option>
         <option value="cash">Наличные</option>
         <option value="overdue">Срок прошёл, ПП нет</option><option value="open">Задачи без ПП</option>
@@ -322,7 +323,8 @@ legend{padding:0;margin-bottom:8px}
     <div id="rentList" tabindex="0" role="region" aria-label="Сверка по копицентрам"></div>
   </div>
   <details class="rent-note"><summary>Как считается результат</summary>
-    <p>Число проведённых ПП в 1С за месяц сравнивается с эталоном каждой статьи. Наличные подтверждает сотрудник отдельно за месяц. Общие ПП отражаются в обеих статьях, в итоговой сумме учитываются один раз. Наличные в сумму ПП не входят.</p>
+    <p>Красным выделены расхождения с эталоном и платежи, требующие проверки. Если после проверки всё верно, поставьте «Сверено вручную» в колонке «Результат». Отметка действует на обе статьи этого КЦ за выбранный месяц. При изменении данных повторите проверку.</p>
+    <p>Число проведённых ПП в 1С за месяц сравнивается с эталоном каждой статьи. Для наличных «ОК» подтверждает все платежи по статье за месяц. Общие ПП отражаются в обеих статьях, в итоговой сумме учитываются один раз. Наличные в сумму ПП не входят.</p>
     <p>Используется дата ПП, для задач без ПП — дата закрытия или срок открытой задачи по Москве. КЦ и статья взяты из названия задачи Б24. Субаренда исключена. Сверка не проверяет выписку и условия договора. Отсутствие ПП само по себе не подтверждает долг.</p>
   </details>
 </dialog>
@@ -331,12 +333,12 @@ legend{padding:0;margin-bottom:8px}
     <h2 id="rentEditTitle"></h2>
     <p class="help" id="rentEffective"></p>
     <div id="rentFields"></div>
-    <p class="help">Для наличных отметка «ОК» ставится в таблице за каждый месяц отдельно. Если отдельного платежа нет, выберите «Не требуется».</p>
+    <p class="help">Введите количество платежей отдельно для аренды и КУ. По умолчанию считаем ПП. Если платите наличными, выберите «Наличные». Если отдельного платежа нет, выберите «Не требуется».</p>
     <p class="err" role="alert" id="rentEditError" hidden></p>
     <div class="f-actions"><button type="button" id="rentCancel">Отмена</button><button class="primary" id="rentSave">Сохранить эталон</button></div>
   </form>
 </dialog>
-<script type="module" src="rent-control.js?v=2"></script>
+<script type="module" src="rent-control.js?v=3"></script>
 <dialog id="paymentsDlg" aria-label="Проверка оплаты">
   <form method="dialog"><button type="submit" class="ghost">Закрыть</button></form>
   <iframe id="paymentsFrame" title="Проверка оплаты субаренды"></iframe>

@@ -1,5 +1,5 @@
 import {connect,openWorkspace} from './payments-github.js?rent=2';
-import {current,rentStore} from './rent-state.js?v=2';
+import {current,rentStore} from './rent-state.js?v=3';
 
 const el = id => document.getElementById(id);
 const dlg=el('rentControl'), month=el('rentMonth'), status=el('rentStatus');
@@ -17,6 +17,33 @@ const count = tasks => tasks.reduce((n,t)=>n+t.payments.length,0);
 const badge = (text,css) => `<span class="rent-badge ${css}">${text}</span>`;
 const sub = text => `<div class="rent-sub">${text}</div>`;
 let result,store,centers,selected,expanded,saving=false,generation=0;
+let evidence;
+
+// Bind each manual decision to the exact report, ignoring order and run time.
+async function paymentEvidence(data) {
+  const rows=new Map();
+  for (const t of [...data.tasks,...data.review]) {
+    if (!t.code) continue;
+    const orders=items=>items.map(p=>JSON.stringify([p.number,p.day,p.amount])).sort();
+    const facts=[t.id,t.kinds,t.status,t.due,t.closed,t.overdue,t.expected,t.mismatch,t.reason,
+      orders(t.payments),orders(t.drafts),orders(t.adjacent)];
+    if (!rows.has(t.code)) rows.set(t.code,[]);
+    rows.get(t.code).push(JSON.stringify(facts));
+  }
+  return new Map(await Promise.all([...rows].map(async ([code,facts])=>{
+    const bytes=new TextEncoder().encode(JSON.stringify(facts.sort()));
+    const hash=await crypto.subtle.digest('SHA-256',bytes);
+    return [code,btoa(String.fromCharCode(...new Uint8Array(hash)))];
+  })));
+}
+
+function signature(code) {
+  const rules=kinds.map(k=>{
+    const {value,count,rule,mark}=current(centers[code],k,result.month);
+    return [value,count,rule?.at,mark?.at];
+  });
+  return JSON.stringify([evidence.get(code),rules]);
+}
 
 const taskLink = id => `<a href="https://crm.oqprint.ru/workgroups/group/18/tasks/task/view/${Number(id)}/" target="_blank" rel="noopener noreferrer">Задача №${Number(id)} ↗</a>`;
 function taskInfo(t) {
@@ -36,7 +63,7 @@ function taskInfo(t) {
 
 function article(c,kind,tasks) {
   const list=tasks.filter(t=>t.kinds.includes(kind));
-  const {value,mark}=current(centers[c.code],kind,result.month);
+  const {value,mark,count:planned}=current(centers[c.code],kind,result.month);
   const n=count(list), unset=value===null, cash=value==='cash', pending=cash&&!mark;
   const expected=cash?0:value;
   const less=!unset && n<expected, more=!unset && n>expected;
@@ -56,30 +83,34 @@ function article(c,kind,tasks) {
   if (less) notes.push('Не хватает ПП · '+(expected-n));
   if (more) notes.push('Лишних ПП · '+(n-expected));
   if (list.some(t=>t.kinds.length>1)) notes.push('Аренда и КУ вместе');
-  const title=cash?'Наличные':value===0&&!n?'Не требуется':unset?`${n} ПП`:`${n} из ${expected} ПП`;
-  return {kind,list,n,mark,title,notes,less,more,open,closed,overdue,missing,mismatch,pending,cash,unset,done,attention:!done};
+  const title=cash?`Наличные · ${mark?planned:0} из ${planned}`:value===0&&!n?'Не требуется':unset?`${n} ПП`:`${n} из ${expected} ПП`;
+  const discrepancy=less || more || mismatch || pending || open;
+  return {kind,list,n,mark,title,notes,less,more,open,closed,overdue,missing,mismatch,pending,cash,unset,done,discrepancy,attention:!done};
 }
 
-function cell(c,g,index) {
+function cell(c,g,index,manual) {
   const args=`data-index="${index}" data-kind="${g.kind}"`;
   const active=expanded?.code===c.code && expanded.kind===g.kind;
   const text=`${g.title}${g.cash && g.n?' · '+g.n+' ПП':''}`;
   const main=g.list.length?`<button type="button" class="rent-expand" ${args} aria-expanded="${active}" aria-label="${esc(c.name)} · ${names[g.kind]} · ${text}">${text}</button>`:`<b>${text}</b>`;
   const check=g.cash?`<label class="rent-cash"><input type="checkbox" ${args} ${g.mark?'checked':''} aria-label="Наличные ОК · ${esc(c.name)} · ${names[g.kind]}">${g.mark?'ОК':'Отметить ОК'}</label>
     ${g.mark?sub(esc(g.mark.by)+' · '+stamp(g.mark.at)):''}`:'';
-  return `<td>${main}${g.n?sub(money(sum(g.list))):''}${check}
+  return `<td class="${g.discrepancy && !manual?'rent-diff':''}">${main}${g.n?sub(money(sum(g.list))):''}${check}
     ${g.notes.length?sub(g.notes.join('<br>')):''}</td>`;
 }
 
-function outcome(groups) {
+function outcome(groups,c,index,manual,stale) {
   if(groups.every(g=>g.done)) return badge('Сверено','good');
+  const checkbox=`<label class="rent-manual"><input type="checkbox" data-index="${index}" ${manual?'checked':''} aria-label="Сверено вручную · ${esc(c.name)}">Сверено вручную</label>`;
+  if (manual) return badge('Сверено · ОК','good')+checkbox+sub(esc(manual.by)+' · '+stamp(manual.at));
   const labels=[];
   if(groups.some(g=>g.overdue)) labels.push('Срок прошёл');
   else if(groups.some(g=>g.less || g.open)) labels.push('Не все ПП');
   if(groups.some(g=>g.more || g.mismatch)) labels.push('Сверить ПП');
   if(groups.some(g=>g.pending)) labels.push('Ждём ОК');
   if(groups.some(g=>g.unset)) labels.push('Нет эталона');
-  return labels.map(s=>badge(s,s==='Срок прошёл'?'bad':s==='Нет эталона'?'':'warn')).join(' ');
+  return labels.map(s=>badge(s,s==='Нет эталона'?'':'bad')).join(' ')+
+    (stale?sub('Данные изменились. Проверьте заново.'):'')+checkbox;
 }
 
 function render() {
@@ -90,17 +121,23 @@ function render() {
   result.centers.forEach((c,index)=>{
     const tasks=result.tasks.filter(t=>t.code===c.code);
     const groups=kinds.map(k=>article(c,k,tasks));
-    const checked=groups.every(g=>g.done);
+    const review=store.review(c.code,result.month);
+    const manual=review?.signature===signature(c.code)?review:null;
+    const checked=!!manual || groups.every(g=>g.done);
     if(checked) done++;
     if(groups.some(g=>g.unset)) unset++;
     if(q && !norm([c.code,c.name,c.short,...tasks.flatMap(t=>[t.id,t.title,...t.payments.map(p=>p.number)])].join(' ')).includes(q)) return;
     const visible=groups.filter(g=>kind==='all'||g.kind===kind);
-    if(filter==='done' ? !checked : filter!=='all' && !visible.some(g=>g[filter])) return;
+    if(filter==='done' && !checked || filter==='manual' && !manual) return;
+    if(!['all','done','manual'].includes(filter)) {
+      if(manual && !['cash','unset'].includes(filter)) return;
+      if(!visible.some(g=>g[filter])) return;
+    }
     const label=c.extra?'Из договора':[c.code,c.short].filter(Boolean).join(' · ');
     const opened=groups.find(g=>expanded?.code===c.code && g.kind===expanded.kind);
     rows.push(`<tr class="rent-row"><th scope="row">
       <button class="rent-center" type="button" data-index="${index}" title="Настроить эталон">${esc(c.name)} <span aria-hidden="true">✎</span></button>
-      ${sub(esc(label))}</th>${groups.map(g=>cell(c,g,index)).join('')}<td>${outcome(groups)}${count(tasks)?sub(money(sum(tasks))):''}</td></tr>
+      ${sub(esc(label))}</th>${groups.map(g=>cell(c,g,index,manual)).join('')}<td>${outcome(groups,c,index,manual,review&&!manual)}${count(tasks)?sub(money(sum(tasks))):''}</td></tr>
       ${opened?`<tr><td colspan="4" class="rent-breakdown"><strong>${esc(c.name)} · ${names[opened.kind]}</strong>${opened.list.map(taskInfo).join('')}</td></tr>`:''}`);
   });
   const metrics=[[money(sum(result.tasks)),'Сумма по ПП'],[count(result.tasks),'Проведено ПП'],
@@ -134,23 +171,34 @@ function openEditor(c) {
   el('rentEditTitle').textContent=c.name+' · эталон';
   el('rentEffective').textContent=`С периода «${periodName(result.month)}» до следующего изменения. Настройки общие для сотрудников.`;
   el('rentFields').innerHTML=kinds.map(kind=>{
-    const {rule,value,since}=current(centers[c.code],kind,result.month);
+    const {rule,value,since,count:planned}=current(centers[c.code],kind,result.month);
     const mode=value===null?'unset':value==='cash'?'cash':value===0?'none':'pp';
     const actual=count(result.tasks.filter(t=>t.code===c.code && t.kinds.includes(kind)));
     return `<fieldset><legend>${names[kind]}</legend>
       <div class="grid"><label>Способ оплаты
       <select id="mode-${kind}">${[['unset','Не задано'],['pp','Платёжные поручения'],['cash','Наличные'],['none','Не требуется']]
           .map(([v,t])=>`<option value="${v}" ${v===mode?'selected':''}>${t}</option>`).join('')}</select></label>
-      <label id="qty-${kind}" ${mode==='pp'?'':'hidden'}>ПП в месяц
-      <input id="number-${kind}" type="number" min="1" step="1" required inputmode="numeric" ${mode==='pp'?'':'disabled'} value="${mode==='pp'?value:1}"></label></div>
+      <label id="qty-${kind}">Платежей в месяц
+      <input id="number-${kind}" type="number" min="1" step="1" required inputmode="numeric" placeholder="Количество"
+        aria-label="${names[kind]} · платежей в месяц" ${mode==='none'?'disabled':''} value="${planned??''}"></label></div>
       ${sub(`По 1С за месяц · ${actual} ПП. За предыдущий · ${c.previous[kind]} ПП.`)}
       ${rule?sub(`Эталон с ${since.split('-').reverse().join('.')} · ${esc(rule.by)}`):''}
       </fieldset>`;
   }).join('');
-  for(const k of kinds) el('mode-'+k).onchange=()=>{
-    const hide=el('mode-'+k).value!=='pp';
-    el('qty-'+k).hidden=el('number-'+k).disabled=hide;
-  };
+  for(const k of kinds) {
+    const mode=el('mode-'+k), number=el('number-'+k);
+    number.required=['pp','cash'].includes(mode.value);
+    number.oninput=()=>{
+      if(mode.value==='unset' && number.value!=='') mode.value='pp';
+      number.required=mode.value!=='unset';
+    };
+    mode.onchange=()=>{
+      number.disabled=mode.value==='none';
+      number.required=['pp','cash'].includes(mode.value);
+      if (!number.required) number.value=number.disabled?'0':'';
+      else if (!number.value || number.value==='0') number.value='1';
+    };
+  }
   el('rentEditError').hidden=true;
   edit.showModal();
 }
@@ -170,7 +218,7 @@ async function save(c,change) {
     if(token!==generation) return;
     centers=next;
     if(inEditor) edit.close();
-    const note=inEditor?'Эталон сохранён':change.confirmed?'Наличные подтверждены':'Подтверждение снято';
+    const note=inEditor?'Эталон сохранён':!change.confirmed?'Подтверждение снято':change.manual?'Сверено вручную':'Наличные подтверждены';
     message(`${c.name} · ${note} · ${periodName(result.month)}`);
   } catch(e) {
     if(token!==generation) return;
@@ -191,12 +239,13 @@ for (const dialog of [dlg,edit]) dialog.oncancel=e=>{if(saving) e.preventDefault
 el('rentCancel').onclick=()=>edit.close();
 el('rentEditForm').onsubmit=e=>{
   e.preventDefault();
-  const rules={};
+  const rules={},counts={};
   for (const kind of kinds) {
     const mode=el('mode-'+kind).value;
-    rules[kind]=mode==='pp'?el('number-'+kind).valueAsNumber:mode==='cash'?'cash':mode==='none'?0:null;
+    counts[kind]=el('number-'+kind).valueAsNumber;
+    rules[kind]=mode==='pp'?counts[kind]:mode==='cash'?'cash':mode==='none'?0:null;
   }
-  save(selected,{rules});
+  save(selected,{rules,counts});
 };
 table.onclick=e=>{
   const b=e.target.closest('button[data-index]');
@@ -217,18 +266,19 @@ table.onclick=e=>{
 };
 table.onchange=e=>{
   const input=e.target;
-  if(!input.matches('.rent-cash input')) return;
+  if(!input.matches('.rent-cash input, .rent-manual input')) return;
   const {index,kind}=input.dataset;
   const confirmed=input.checked;
   input.checked=!confirmed;
-  save(result.centers[index],{kind,confirmed});
+  const c=result.centers[index];
+  save(c,kind?{kind,confirmed}:{manual:true,confirmed,signature:signature(c.code)});
 };
 
 function reset() {
   generation++;
   output.hidden=true;
   run.disabled=month.disabled=false;
-  expanded=result=store=centers=selected=null;
+  expanded=result=store=centers=selected=evidence=null;
   for (const id of ['rentFields','rentList','rentReview','rentMetrics','rentStatus']) el(id).replaceChildren();
   el('rentSearch').value='';
   el('rentFilter').value=el('rentKind').value='all';
@@ -263,9 +313,10 @@ el('rentForm').onsubmit=async event=>{
     progress='Загружаю эталоны КЦ…';
     update();
     const storage=rentStore(workspace);
-    const settings=await storage.load();
+    const [settings,hashes]=await Promise.all([storage.load(),paymentEvidence(data)]);
     if(token!==generation) return;
     store=storage;
+    evidence=hashes;
     centers=settings;
     show(data);
   } catch(e) {
