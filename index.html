@@ -100,6 +100,11 @@ details.set .grid{padding-top:12px}
 .preview{background:var(--sunk);border-radius:8px;padding:10px 12px;font-size:13px;color:var(--muted)}
 .preview ol{margin:4px 0 0;padding-left:20px}
 .f-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+#paymentChoice{width:min(440px,calc(100vw - 32px))}
+#paymentChoice .payment-option{display:grid;text-align:left;gap:3px;white-space:normal;padding:14px 16px}
+#paymentChoice .payment-option:hover{background:var(--accent-soft);border-color:var(--accent)}
+#paymentChoice .payment-option strong{color:var(--accent);font-size:16px}
+#paymentChoice .payment-option .help{font-weight:400}
 #paymentsDlg{width:min(1100px,calc(100vw - 24px))}
 #paymentsDlg form{display:flex;justify-content:flex-end;padding:8px 12px}
 #paymentsDlg iframe{display:block;width:100%;height:calc(86dvh - 56px);border:0}
@@ -219,8 +224,7 @@ legend{padding:0;margin-bottom:8px}
       <div class="sync" id="sync"><span class="dot off" id="syncDot"></span><span id="syncText">Не подключено</span></div>
     </div>
     <div class="h-actions">
-      <button type="button" id="rentControlBtn" class="primary">Сверка аренды и КУ</button>
-      <button type="button" id="paymentsBtn">Проверить оплату</button>
+      <button type="button" id="paymentsBtn" class="primary" aria-haspopup="dialog" aria-controls="paymentChoice">Проверить оплату</button>
       <button type="button" id="mailReviewBtn">Проверить почту</button>
       <button type="button" id="copyBtn">Сводка для Telegram</button>
       <button type="button" id="usersBtn" hidden>Сотрудники</button>
@@ -275,6 +279,20 @@ legend{padding:0;margin-bottom:8px}
   <section id="recon" hidden></section>
 </div>
 
+<dialog id="paymentChoice" aria-labelledby="paymentChoiceTitle">
+  <form method="dialog" class="f">
+    <h2 id="paymentChoiceTitle">Проверить оплату</h2>
+    <button type="button" class="payment-option" id="subleaseBtn" aria-haspopup="dialog" aria-controls="paymentsDlg">
+      <strong>Субаренда</strong>
+      <span class="help">Поступления от субарендаторов</span>
+    </button>
+    <button type="button" class="payment-option" id="rentControlBtn" aria-haspopup="dialog" aria-controls="rentControl">
+      <strong>Аренда и КУ</strong>
+      <span class="help">Платежи по копицентрам</span>
+    </button>
+    <div class="f-actions"><button type="submit" class="ghost">Закрыть</button></div>
+  </form>
+</dialog>
 <dialog id="rentControl" aria-labelledby="rentHeading">
   <form id="rentForm">
     <div class="rent-line">
@@ -550,7 +568,10 @@ legend{padding:0;margin-bottom:8px}
   const dn = n => `${n} ${plural(n, 'день', 'дня', 'дней')}`;
   const whenText = d => d < 0 ? `просрочено на ${dn(-d)}` : d === 0 ? 'сегодня' : d === 1 ? 'завтра' : `через ${dn(d)}`;
   const level = d => d < 0 ? 'late' : d <= 1 ? 'due' : 'ok';
-  $('#paymentsBtn').addEventListener('click', () => {
+  $('#paymentsBtn').addEventListener('click', () => $('#paymentChoice').showModal());
+  $('#rentControlBtn').addEventListener('click', () => $('#paymentChoice').close());
+  $('#subleaseBtn').addEventListener('click', () => {
+    $('#paymentChoice').close();
     $('#paymentsFrame').src = 'payments.html';
     $('#paymentsDlg').showModal();
   });
