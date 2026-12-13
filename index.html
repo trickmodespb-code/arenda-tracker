@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Рабочий стол</title>
+<link rel="stylesheet" href="rent-control.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
@@ -218,6 +219,7 @@ legend{padding:0;margin-bottom:8px}
       <div class="sync" id="sync"><span class="dot off" id="syncDot"></span><span id="syncText">Не подключено</span></div>
     </div>
     <div class="h-actions">
+      <button type="button" id="rentControlBtn" class="primary">Сверка аренды и КУ</button>
       <button type="button" id="paymentsBtn">Проверить оплату</button>
       <button type="button" id="mailReviewBtn">Проверить почту</button>
       <button type="button" id="copyBtn">Сводка для Telegram</button>
@@ -273,6 +275,34 @@ legend{padding:0;margin-bottom:8px}
   <section id="recon" hidden></section>
 </div>
 
+<dialog id="rentControl" aria-labelledby="rentHeading">
+  <form id="rentForm">
+    <div class="rent-line"><h2 id="rentHeading">Аренда и КУ</h2><button type="button" id="rentClose" class="ghost">Закрыть</button></div>
+    <div class="rent-line">
+      <label>Месяц <input type="month" id="rentMonth" required></label>
+      <button class="primary" id="rentRun">Сверка</button>
+    </div>
+    <p id="rentStatus" role="status"></p>
+  </form>
+  <div id="rentOutput" hidden>
+    <div id="rentMetrics"></div>
+    <div class="rent-line" id="rentTools">
+      <input type="search" id="rentSearch" placeholder="КЦ, контрагент, № задачи" aria-label="Поиск по центрам и задачам">
+      <select id="rentFilter" aria-label="Какие центры показать">
+        <option value="all">Все КЦ</option><option value="attention">Требуют внимания</option>
+        <option value="overdue">Срок прошёл, ПП нет</option><option value="open">Задачи без ПП</option>
+        <option value="closed">Закрыты без ПП</option><option value="mismatch">Сверить сумму или ПП</option>
+        <option value="missing">Нет задачи</option><option value="less">Меньше ПП</option>
+        <option value="done">Все задачи с ПП без расхождений</option>
+      </select>
+      <select id="rentKind" aria-label="Статья"><option value="all">Обе статьи</option><option value="rent">Аренда</option><option value="ku">КУ</option></select>
+    </div>
+    <div id="rentReview"></div>
+    <div id="rentList"></div>
+  </div>
+  <p class="rent-note">Учтены проведённые ПП рабочей 1С по дате поручения. Номер задачи Б24 взят из комментария. Статья и КЦ — из названия задачи проекта 18. Без ПП берём дату закрытия или срок открытой задачи. Время московское. Субаренда исключена. Сверка не проверяет банковскую выписку, наличные и условия договора. Отсутствие ПП само по себе не подтверждает долг.</p>
+</dialog>
+<script type="module" src="rent-control.js"></script>
 <dialog id="paymentsDlg" aria-label="Проверка оплаты">
   <form method="dialog"><button type="submit" class="ghost">Закрыть</button></form>
   <iframe id="paymentsFrame" title="Проверка оплаты субаренды"></iframe>

@@ -36,9 +36,9 @@ async function timedFetch(url, options) {
   }
 }
 
-export async function connect({ mailReview = false } = {}) {
+export async function connect({ mailReview = false, rentControl = false } = {}) {
   const session = currentSession();
-  const queue = mailReview ? 'mail-review-requests' : 'payments-requests';
+  const queue = rentControl ? 'rent-control-requests' : mailReview ? 'mail-review-requests' : 'payments-requests';
   const settings = await timedFetch('payments-github-config.json', {cache: 'no-store', redirect: 'error'});
   if (!settings.ok) throw new Error('Подключение обработчика ещё не настроено.');
   const config = await settings.json();
@@ -109,7 +109,7 @@ export async function connect({ mailReview = false } = {}) {
       if ((await api(path + ref)).ok) break;
       await delay(300 * (attempt + 1));
     }
-    const waiting = mailReview ? 'Запрос отправлен. Проверяю письма и собираю отчёт…' : action === 'save'
+    const waiting = rentControl ? 'Читаю ПП из 1С и сверяю с задачами Б24…' : mailReview ? 'Запрос отправлен. Проверяю письма и собираю отчёт…' : action === 'save'
       ? 'Запрос на запись отправлен. Жду подтверждения Google Таблиц…'
       : 'Запрос отправлен. Жду результата сверки из 1С…';
     reportStatus(waiting);

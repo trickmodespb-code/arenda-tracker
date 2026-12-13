@@ -1,0 +1,49 @@
+#rentControl{width:min(1080px,calc(100vw - 20px));max-width:100%;padding:0 22px 18px;overscroll-behavior:contain}
+#rentControl h2,#rentControl p{margin:0}
+#rentForm{position:sticky;top:0;background:var(--surface);z-index:2;border-bottom:1px solid var(--line);padding:14px 0 10px}
+#rentForm h2{font-size:21px}
+#rentControl .rent-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#rentForm .rent-line:first-child{justify-content:space-between;margin-bottom:8px}
+#rentControl :is(input,select){width:auto;max-width:100%;padding:8px 10px;font:inherit;border:1px solid var(--line);border-radius:8px;color:var(--fg);background:var(--surface)}
+#rentSearch{flex:1;min-width:180px}
+#rentControl #rentStatus,#rentControl .rent-note,.rent-sub{font-size:13px;color:var(--muted);margin-top:7px}
+#rentControl #rentStatus.error{color:var(--late)}
+#rentMetrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0}
+#rentMetrics div{background:var(--sunk);border-radius:10px;padding:10px 14px;font-size:13px}
+#rentMetrics strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}
+#rentMetrics div:first-child{color:var(--accent);background:var(--accent-soft)}
+#rentTools{margin-bottom:14px}
+#rentControl summary{cursor:pointer}
+#rentControl details{border-bottom:1px solid var(--line)}
+#rentControl details[open]{background:var(--bg);border-radius:8px}
+#rentControl summary:hover{background:var(--sunk)}
+#rentControl .rent-grid{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:10px;padding:13px 10px;align-items:start}
+#rentControl .rent-grid::marker{content:""}
+#rentControl .rent-grid b{display:block;overflow-wrap:anywhere}
+#rentControl summary.rent-grid b::before{content:'›  ';color:var(--accent)}
+#rentControl details[open] summary.rent-grid b::before{content:'⌄  '}
+#rentControl .rent-grid.single{grid-template-columns:1fr 1fr}
+#rentControl .rent-badge{display:inline-block;padding:2px 8px;border-radius:6px;font-size:13px;font-weight:600;color:var(--muted);background:var(--sunk)}
+#rentControl .good{color:var(--ok);background:var(--ok-soft)}
+#rentControl .warn{color:var(--due);background:var(--due-soft)}
+#rentControl .bad{color:var(--late);background:var(--late-soft)}
+#rentControl .rent-task{padding:10px 14px;font-size:14px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+#rentControl a{color:var(--accent);font-weight:600}
+#rentReview summary{padding:10px;border-radius:8px;background:var(--due-soft);color:var(--due)}
+#rentControl .rent-head{color:var(--muted);font-weight:600;font-size:13px;border-bottom:1px solid var(--line)}
+#rentControl .rent-mobile{display:none}
+@media(max-width:720px){
+ #rentControl{padding:0 10px 12px;font-size:14px}
+ #rentMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #rentMetrics div{padding:9px}
+ #rentMetrics strong{font-size:16px}
+ #rentControl .rent-grid,#rentControl .rent-grid.single{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 6px}
+ #rentControl .rent-grid>:first-child{grid-column:1/-1}
+ #rentControl .rent-mobile{display:block;font-size:12px;margin-bottom:4px}
+ #rentControl .rent-head span{display:none}
+ #rentControl #rentSearch{flex-basis:100%}
+ #rentControl .rent-line{gap:6px}
+ #rentControl :is(input,select){padding:7px;min-width:0}
+ #rentControl #rentFilter{max-width:100%}
+ #rentControl .rent-sub{font-size:12px}
+}
