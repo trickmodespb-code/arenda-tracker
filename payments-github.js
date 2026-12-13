@@ -36,9 +36,8 @@ async function timedFetch(url, options) {
   }
 }
 
-export async function connect({ mailReview = false, rentControl = false } = {}) {
+export async function openWorkspace() {
   const session = currentSession();
-  const queue = rentControl ? 'rent-control-requests' : mailReview ? 'mail-review-requests' : 'payments-requests';
   const settings = await timedFetch('payments-github-config.json', {cache: 'no-store', redirect: 'error'});
   if (!settings.ok) throw new Error('Подключение обработчика ещё не настроено.');
   const config = await settings.json();
@@ -63,7 +62,12 @@ export async function connect({ mailReview = false, rentControl = false } = {}) 
   if (!repo.ok || (await repo.json()).private !== true) {
     throw new Error('Для проверки нужен доступ к закрытому репозиторию рабочего стола.');
   }
+  return {api, config, login:session.login};
+}
 
+export async function connect({ mailReview = false, rentControl = false, workspace } = {}) {
+  const {api, config} = workspace || await openWorkspace();
+  const queue = rentControl ? 'rent-control-requests' : mailReview ? 'mail-review-requests' : 'payments-requests';
   const pair = await crypto.subtle.generateKey({name: 'ECDH', namedCurve: 'P-256'}, false, ['deriveBits']);
   const workerKey = await crypto.subtle.importKey(
     'raw', fromBase64(config.workerKey), {name: 'ECDH', namedCurve: 'P-256'}, false, [],

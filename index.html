@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Рабочий стол</title>
-<link rel="stylesheet" href="rent-control.css">
+<link rel="stylesheet" href="rent-control.css?v=2">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
@@ -277,10 +277,11 @@ legend{padding:0;margin-bottom:8px}
 
 <dialog id="rentControl" aria-labelledby="rentHeading">
   <form id="rentForm">
-    <div class="rent-line"><h2 id="rentHeading">Аренда и КУ</h2><button type="button" id="rentClose" class="ghost">Закрыть</button></div>
     <div class="rent-line">
+      <h2 id="rentHeading">Аренда и КУ</h2>
       <label>Месяц <input type="month" id="rentMonth" required></label>
       <button class="primary" id="rentRun">Сверка</button>
+      <button type="button" id="rentClose" class="ghost">Закрыть</button>
     </div>
     <p id="rentStatus" role="status"></p>
   </form>
@@ -290,19 +291,34 @@ legend{padding:0;margin-bottom:8px}
       <input type="search" id="rentSearch" placeholder="КЦ, контрагент, № задачи" aria-label="Поиск по центрам и задачам">
       <select id="rentFilter" aria-label="Какие центры показать">
         <option value="all">Все КЦ</option><option value="attention">Требуют внимания</option>
+        <option value="unset">Без эталона</option><option value="pending">Подтвердить наличные</option>
+        <option value="cash">Наличные</option>
         <option value="overdue">Срок прошёл, ПП нет</option><option value="open">Задачи без ПП</option>
         <option value="closed">Закрыты без ПП</option><option value="mismatch">Сверить сумму или ПП</option>
-        <option value="missing">Нет задачи</option><option value="less">Меньше ПП</option>
-        <option value="done">Все задачи с ПП без расхождений</option>
+        <option value="missing">Нет задачи</option><option value="less">Меньше ПП, чем нужно</option>
+        <option value="more">Больше ПП, чем нужно</option><option value="done">Сверено</option>
       </select>
       <select id="rentKind" aria-label="Статья"><option value="all">Обе статьи</option><option value="rent">Аренда</option><option value="ku">КУ</option></select>
     </div>
     <div id="rentReview"></div>
-    <div id="rentList"></div>
+    <div id="rentList" tabindex="0" role="region" aria-label="Сверка по копицентрам"></div>
   </div>
-  <p class="rent-note">Учтены проведённые ПП рабочей 1С по дате поручения. Номер задачи Б24 взят из комментария. Статья и КЦ — из названия задачи проекта 18. Без ПП берём дату закрытия или срок открытой задачи. Время московское. Субаренда исключена. Сверка не проверяет банковскую выписку, наличные и условия договора. Отсутствие ПП само по себе не подтверждает долг.</p>
+  <details class="rent-note"><summary>Как считается результат</summary>
+    <p>Число проведённых ПП в 1С за месяц сравнивается с эталоном каждой статьи. Наличные подтверждает сотрудник отдельно за месяц. Общие ПП отражаются в обеих статьях, в итоговой сумме учитываются один раз. Наличные в сумму ПП не входят.</p>
+    <p>Используется дата ПП, для задач без ПП — дата закрытия или срок открытой задачи по Москве. КЦ и статья взяты из названия задачи Б24. Субаренда исключена. Сверка не проверяет выписку и условия договора. Отсутствие ПП само по себе не подтверждает долг.</p>
+  </details>
 </dialog>
-<script type="module" src="rent-control.js"></script>
+<dialog id="rentEdit" aria-labelledby="rentEditTitle">
+  <form id="rentEditForm" class="f">
+    <h2 id="rentEditTitle"></h2>
+    <p class="help" id="rentEffective"></p>
+    <div id="rentFields"></div>
+    <p class="help">Для наличных отметка «ОК» ставится в таблице за каждый месяц отдельно. Если отдельного платежа нет, выберите «Не требуется».</p>
+    <p class="err" role="alert" id="rentEditError" hidden></p>
+    <div class="f-actions"><button type="button" id="rentCancel">Отмена</button><button class="primary" id="rentSave">Сохранить эталон</button></div>
+  </form>
+</dialog>
+<script type="module" src="rent-control.js?v=2"></script>
 <dialog id="paymentsDlg" aria-label="Проверка оплаты">
   <form method="dialog"><button type="submit" class="ghost">Закрыть</button></form>
   <iframe id="paymentsFrame" title="Проверка оплаты субаренды"></iframe>

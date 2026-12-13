@@ -1,49 +1,95 @@
-#rentControl{width:min(1080px,calc(100vw - 20px));max-width:100%;padding:0 22px 18px;overscroll-behavior:contain}
+#rentControl{width:min(1140px,calc(100vw - 20px));max-width:100%;max-height:94dvh;overscroll-behavior:contain;overflow:hidden}
+#rentControl[open]{display:flex;flex-direction:column}
 #rentControl h2,#rentControl p{margin:0}
-#rentForm{position:sticky;top:0;background:var(--surface);z-index:2;border-bottom:1px solid var(--line);padding:14px 0 10px}
-#rentForm h2{font-size:21px}
 #rentControl .rent-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-#rentForm .rent-line:first-child{justify-content:space-between;margin-bottom:8px}
-#rentControl :is(input,select){width:auto;max-width:100%;padding:8px 10px;font:inherit;border:1px solid var(--line);border-radius:8px;color:var(--fg);background:var(--surface)}
-#rentSearch{flex:1;min-width:180px}
-#rentControl #rentStatus,#rentControl .rent-note,.rent-sub{font-size:13px;color:var(--muted);margin-top:7px}
+#rentForm{padding:14px 18px 10px;border-bottom:1px solid var(--line)}
+#rentForm h2{font-size:21px;margin-right:auto}
+#rentForm label,.rent-cash{flex-direction:row;align-items:center;gap:7px}
+#rentControl :is(input,select){width:auto;max-width:100%;padding:8px 10px;font:inherit;border-radius:8px;background:var(--surface)}
+#rentControl #rentStatus,#rentControl .rent-note,.rent-sub{font-size:13px;color:var(--muted);margin-top:4px}
 #rentControl #rentStatus.error{color:var(--late)}
-#rentMetrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0}
-#rentMetrics div{background:var(--sunk);border-radius:10px;padding:10px 14px;font-size:13px}
+#rentStatus:empty{display:none}
+#rentOutput{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+#rentList{min-height:0;overflow:auto;scroll-padding-top:48px;overscroll-behavior:contain;scrollbar-gutter:stable}
+#rentList:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#rentMetrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 18px}
+#rentMetrics div{background:var(--sunk);border-radius:10px;padding:9px 14px;font-size:13px}
 #rentMetrics strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}
-#rentMetrics div:first-child{color:var(--accent);background:var(--accent-soft)}
-#rentTools{margin-bottom:14px}
+#rentMetrics div:nth-child(3){color:var(--accent);background:var(--accent-soft)}
+#rentTools{margin:0 18px 12px;font-size:14px}
+#rentSearch{flex:1;min-width:180px}
 #rentControl summary{cursor:pointer}
-#rentControl details{border-bottom:1px solid var(--line)}
-#rentControl details[open]{background:var(--bg);border-radius:8px}
-#rentControl summary:hover{background:var(--sunk)}
-#rentControl .rent-grid{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:10px;padding:13px 10px;align-items:start}
-#rentControl .rent-grid::marker{content:""}
-#rentControl .rent-grid b{display:block;overflow-wrap:anywhere}
-#rentControl summary.rent-grid b::before{content:'›  ';color:var(--accent)}
-#rentControl details[open] summary.rent-grid b::before{content:'⌄  '}
-#rentControl .rent-grid.single{grid-template-columns:1fr 1fr}
-#rentControl .rent-badge{display:inline-block;padding:2px 8px;border-radius:6px;font-size:13px;font-weight:600;color:var(--muted);background:var(--sunk)}
+#rentControl .rent-note{margin:0;border-top:1px solid var(--line);padding:9px 18px;overflow:auto;max-height:25dvh;flex-shrink:0}
+#rentControl .rent-note p{margin-top:6px}
+#rentReview:not(:empty){margin:0 18px 12px;max-height:24dvh;overflow:auto;flex-shrink:0}
+#rentReview summary{position:sticky;top:0;padding:8px 12px;border-radius:8px;color:var(--due);background:var(--due-soft);font-size:14px}
+#rentControl .rent-badge{display:inline-block;padding:3px 8px;border-radius:6px;font-size:13px;font-weight:600;color:var(--muted);background:var(--sunk);margin:1px 0}
 #rentControl .good{color:var(--ok);background:var(--ok-soft)}
 #rentControl .warn{color:var(--due);background:var(--due-soft)}
 #rentControl .bad{color:var(--late);background:var(--late-soft)}
-#rentControl .rent-task{padding:10px 14px;font-size:14px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 #rentControl a{color:var(--accent);font-weight:600}
-#rentReview summary{padding:10px;border-radius:8px;background:var(--due-soft);color:var(--due)}
-#rentControl .rent-head{color:var(--muted);font-weight:600;font-size:13px;border-bottom:1px solid var(--line)}
-#rentControl .rent-mobile{display:none}
-@media(max-width:720px){
- #rentControl{padding:0 10px 12px;font-size:14px}
- #rentMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}
- #rentMetrics div{padding:9px}
- #rentMetrics strong{font-size:16px}
- #rentControl .rent-grid,#rentControl .rent-grid.single{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 6px}
- #rentControl .rent-grid>:first-child{grid-column:1/-1}
- #rentControl .rent-mobile{display:block;font-size:12px;margin-bottom:4px}
- #rentControl .rent-head span{display:none}
- #rentControl #rentSearch{flex-basis:100%}
+#rentList table{width:100%;table-layout:fixed;border-spacing:0;border-collapse:separate;font-size:14px;font-variant-numeric:tabular-nums}
+#rentList :is(th,td){text-align:left;vertical-align:top;padding:11px 18px;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+#rentList th{font-weight:500}
+#rentList tr>:not(:first-child){border-left:1px solid var(--line)}
+#rentList thead th{position:sticky;top:0;z-index:1;background:var(--sunk);font-weight:600;border-top:1px solid var(--line)}
+#rentList thead small{margin-left:4px;color:var(--muted)}
+#rentList .rent-row:hover,#rentList .rent-row:has([aria-expanded=true]){background:var(--bg)}
+#rentList .rent-expand,#rentList .rent-center{font-weight:600;padding:0;color:var(--accent);background:none;border:0;text-align:left;white-space:normal;line-height:1.5}
+#rentList button:hover{text-decoration:underline}
+#rentList .rent-center span{color:var(--muted)}
+#rentList .rent-expand::after{display:inline-block;content:'⌄';margin-left:5px}
+#rentList .rent-expand[aria-expanded=true]::after{transform:rotate(180deg)}
+#rentList .rent-breakdown{background:var(--bg);padding:12px 20px 14px;box-shadow:inset 3px 0 var(--accent)}
+#rentControl .rent-task{background:var(--surface);padding:10px 12px;border:1px solid var(--line);border-radius:8px;margin-top:8px;font-size:14px;overflow-wrap:anywhere}
+#rentControl .rent-order{display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px;margin-top:8px;border-top:1px solid var(--line);padding-top:7px}
+#rentControl .rent-order a{margin-left:auto}
+#rentControl .rent-cash{margin-top:5px;cursor:pointer;width:fit-content;padding:4px 8px;border:1px solid var(--line);border-radius:7px;color:var(--fg)}
+#rentControl .rent-cash:has(:checked){background:var(--ok-soft);color:var(--ok)}
+#rentControl .rent-cash input{margin:0;accent-color:var(--accent);width:16px;height:16px;cursor:pointer}
+#rentEdit fieldset{padding:12px 14px;border:1px solid var(--line);border-radius:10px;margin:0 0 10px}
+#rentEdit legend{font-weight:600;padding:0 6px}
+#rentEdit .grid{grid-template-columns:2fr 1fr}
+#rentEdit .rent-sub{margin-top:8px}
+#rentEdit .err{margin:0}
+@media(max-width:760px){
+ #rentForm{padding:10px}
  #rentControl .rent-line{gap:6px}
- #rentControl :is(input,select){padding:7px;min-width:0}
- #rentControl #rentFilter{max-width:100%}
- #rentControl .rent-sub{font-size:12px}
+ #rentForm h2{font-size:18px}
+ #rentControl #rentStatus{font-size:12px}
+ #rentMetrics{grid-template-columns:repeat(2,minmax(0,1fr));margin:10px}
+ #rentMetrics div{padding:7px}
+ #rentMetrics strong{font-size:16px}
+ #rentControl :is(input,select){padding:6px;min-width:0}
+ #rentControl #rentSearch{flex-basis:100%}
+ #rentControl .rent-note{padding:7px 10px}
+ #rentTools,#rentReview:not(:empty){margin:0 10px 10px}
+ #rentControl .rent-sub,#rentControl .rent-badge{font-size:12px}
+ #rentList table{font-size:13px;min-width:540px}
+ #rentList :is(th,td){padding:10px 8px}
+ #rentList .rent-row th{position:sticky;left:0;background:var(--surface);box-shadow:1px 0 var(--line)}
+ #rentList thead th:first-child{left:0;z-index:2}
+ #rentControl .rent-order a{margin-left:0}
+ #rentList .rent-breakdown{padding:10px}
+ #rentControl .rent-task{max-width:calc(100vw - 64px)}
+}
+@media(max-width:550px){
+ #rentForm h2{order:-2}
+ #rentClose{order:-1}
+ #rentForm label{flex-basis:calc(100% - 100px)}
+ #rentForm .rent-line{justify-content:space-between}
+ #rentForm input[type=month]{min-width:0;width:130px}
+ #rentEdit .grid{grid-template-columns:1fr}
+}
+@media(max-height:720px){
+ #rentMetrics{grid-template-columns:repeat(4,minmax(0,1fr));margin:5px 8px;gap:4px}
+ #rentMetrics div{font-size:11px;padding:4px}
+ #rentMetrics strong{font-size:13px;overflow-wrap:anywhere}
+ #rentReview:not(:empty){max-height:16dvh}
+}
+@media(max-height:600px){
+ #rentOutput{overflow:auto;display:block}
+ #rentList{max-height:62dvh}
+ #rentForm{padding:4px 10px}
+ #rentControl .rent-note{max-height:18dvh}
 }
