@@ -314,6 +314,7 @@ legend{padding:0;margin-bottom:8px}
       <label data-card-group="main">Тип договора<select id="k_kind"><option value="lease">Аренда (арендуем у арендодателя)</option><option value="sublease">Внешняя субаренда (сдаём субарендатору)</option></select></label>
       <label data-card-group="main">Наше ИП<input id="k_ip" list="ipList" autocomplete="off" placeholder="Кузнецова"></label>
       <label class="wide" data-card-group="main"><span id="k_partyLbl">Арендодатель</span><input id="k_landlord" autocomplete="off" placeholder="ИП Иванов И.И. / ООО «…»"></label>
+      <label class="wide" data-card-group="main">Адрес<input id="k_landlordAddress" maxlength="400" autocomplete="off"></label>
       <label data-card-group="main">ИНН<input id="k_inn" inputmode="numeric" autocomplete="off"></label>
       <label data-card-group="main">№ договора / ДС<input id="k_number" autocomplete="off"></label>
       <label data-card-group="main">Дата заключения<input id="k_signed" type="date"></label>
@@ -591,7 +592,7 @@ legend{padding:0;margin-bottom:8px}
       // kind: lease — мы арендуем у арендодателя; sublease — внешняя субаренда, мы сдаём субарендатору (поле landlord = субарендатор)
       id, kind: d.kind === 'sublease' ? 'sublease' : 'lease',
       kc, ...(/^[0-9]{1,20}$/.test(str(d.kcCode, 21)) ? { kcCode: d.kcCode } : {}),
-      ip: str(d.ip, 60), landlord: str(d.landlord, 200), inn: str(d.inn, 20), number: str(d.number, 200),
+      ip: str(d.ip, 60), landlord: str(d.landlord, 200), landlordAddress: str(d.landlordAddress, 400), inn: str(d.inn, 20), number: str(d.number, 200),
       signed: okDate(d.signed), start: okDate(d.start), end: okDate(d.end), endText: str(d.endText, 200),
       autoRenew: d.autoRenew === true, indefinite: d.indefinite === true,
       contacts: str(d.contacts, 2000), email: str(d.email, 500), emergency: str(d.emergency, 1000),
@@ -1558,7 +1559,7 @@ legend{padding:0;margin-bottom:8px}
   function openContract(x, center = null) {
     cEditId = x ? x.id : null; cNewCenter = center; fillLists();
     $('#cTitle').textContent = x ? 'Карточка арендодателя' : 'Новый договор'; $('#kErr').hidden = true;
-    for (const f of ['kc', 'ip', 'landlord', 'inn', 'number', 'contacts', 'emergency', 'acts', 'note']) Kf(f).value = x ? x[f] : '';
+    for (const f of ['kc', 'ip', 'landlord', 'landlordAddress', 'inn', 'number', 'contacts', 'emergency', 'acts', 'note']) Kf(f).value = x ? x[f] : '';
     Kf('email').value = x ? formatContractEmails(x.email) : '';
     if (center) { Kf('kc').value = center.name; if (center.ip) Kf('ip').value = center.ip; }
     Kf('signed').value = x?.signed || ''; Kf('start').value = x?.start || ''; Kf('end').value = x?.end || '';
@@ -1578,7 +1579,7 @@ legend{padding:0;margin-bottom:8px}
     if (!v('landlord')) return err(Kf('kind').value === 'sublease' ? 'Укажите субарендатора.' : 'Укажите арендодателя.');
     const indef = false, end = Kf('end').value;
     if (!okDate(end)) return err('Укажите дату окончания.');
-    const fields = { kind: Kf('kind').value, kc: v('kc'), ip: v('ip'), landlord: v('landlord'), inn: v('inn'), number: v('number'),
+    const fields = { kind: Kf('kind').value, kc: v('kc'), ip: v('ip'), landlord: v('landlord'), landlordAddress: v('landlordAddress'), inn: v('inn'), number: v('number'),
       signed: okDate(Kf('signed').value), start: okDate(Kf('start').value), end: indef ? null : end, autoRenew: Kf('auto').checked, indefinite: indef,
       contacts: v('contacts'), email: formatContractEmails(v('email')), emergency: v('emergency'), acts: v('acts'), note: v('note') };
     const id = cEditId;
